@@ -59,7 +59,7 @@ FIREBASE_DB_URL_PAPER = "https://lego-firebase-paper.asia-southeast1.firebasedat
 
 ## ไฟล์หลัก
 
-- `streamlit_app.py` — หน้า Live Dashboard, Payoff, Payoff_v2, Rebalancing 101, Web Apps และ Cheat Sheet (เรียงตามแท็บ)
+- `streamlit_app.py` — หน้า Live Dashboard, Payoff, Payoff_v2, Payoff_v3, Rebalancing 101, Web Apps และ Cheat Sheet (เรียงตามแท็บ)
 - `web_apps/` — คู่มือ/playground แบบ HTML ล้วน แสดงใน iframe ผ่าน `components.html`
   (รายละเอียดด้านล่าง)
 - `cheat_sheet/` — แผนภาพ Mermaid `.mmd` + ภาพ PNG ที่ render ไว้ + `summary.md` (สรุป 10 ข้อ + ประโยคเดียว) ·
@@ -76,6 +76,7 @@ FIREBASE_DB_URL_PAPER = "https://lego-firebase-paper.asia-southeast1.firebasedat
   ไม่สร้าง token, ไม่เขียนไฟล์ — พิสูจน์ใน `test_positions.py`)
 - `lego_goal.py` — สูตรและกราฟของแท็บ 🎯 Payoff (แยกโมดูล: ไม่ import `lego_positions` / streamlit — `test_goal.py`)
 - `lego_goal_v2.py` — สูตรและกราฟของแท็บ 🎯 Payoff_v2 (รองรับขา long put เพิ่มเติม โดยไม่กระทบ `lego_goal.py` — `test_goal_v2.py`)
+- `lego_goal_v3.py` — สูตรและกราฟของแท็บ 🎯 Payoff_v3 (Sandbox: True Path + เพดาน `P_cap` + Rollover `beta` + Core/Wing + Carry Theta โดยไม่กระทบ `v1`/`v2` — `test_goal_v3.py`)
 - `requirements.txt` — dependency ที่ pin แล้ว
 - `docs/` — คู่มือและแผนการเรียนรู้เพิ่มเติม
 
@@ -251,6 +252,14 @@ key ชุดนี้ส่ง order ได้ แท็บนี้จึง�
 - **กราฟเวลาและต้นทุน option (ev)**:
   `ev_cost = Σ leaps_shares · (cost − max(0, P₀ − K)) + Σ put_shares · (cost − max(0, K − P₀))`
   และ `first_expiry` ใช้วันหมดอายุเร็วสุดจากทั้งขา call และขา put
+
+## แท็บ 🎯 Payoff_v3 (Sandbox)
+
+แท็บ Sandbox ที่แยกจาก `🎯 Payoff` และ `🎯 Payoff_v2` (`lego_goal_v3.py`, ไม่กระทบ `v1`/`v2`) เพื่อแก้รอยรั่ว **"ภาพลวงตาของ Convexity"** โดยยังรักษากติกา `"ยังไม่คิด premium"` บนกราฟราคา:
+
+- **True Rebalancing Path**: คำนวณขาหุ้นตามเส้นทางบอทจริง `Q_real(u) = max(0, FIX_C / u − core_leaps_shares)` → `true_stock_leg(x) = beta + FIX_C · ln(b / a) − core_leaps_shares · (b − a)` (เทียบตรงๆ กับเส้นเดิมที่ล็อกสัดส่วนหุ้นคงที่) แสดงชัดเจนว่าในช่วง `[K_c, P_cap]` เส้นจริงแบนเท่า `Eₙ` และแก้อาการวาดต่ำกว่าจริงฝั่งขาลงด้วย
+- **เพดาน `P_cap` และแกน 200%**: แสดงเส้นตั้ง `P_cap = FIX_C / core_leaps_shares`, สวิตช์ขยายแกนขวาถึง `200% P₀`, การ์ด/คำเตือนเมื่อ `stock_weight < 20%` หรือห่าง `P_cap < 15%`, และเชื่อมคำเตือนเข้า `cash_summary` เมื่อตัวที่ยังไม่คืนทุน `ev` เข้าใกล้เพดาน `PASS_SELL_EXCEEDS_REAL`
+- **Rollover `beta`, Core/Wing และ Theta Carry**: รองรับ `beta` และ `wing_occs` ใน `LegoChain` (`lego_positions.py`), วัด Option Theta เทียบ `Eₙ/วัน` พร้อม fallback ใช้ sibling IV เมื่อ mark ค้าง, และเปิดดูเส้น `Live BS MTM + Eₙ (หัก cost จริง)` ใน legend ได้
 
 ## แท็บ Live Dashboard
 
