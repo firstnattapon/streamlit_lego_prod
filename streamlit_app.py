@@ -1,6 +1,6 @@
 """streamlit_app.py — Dashboard (read-only) อ่านจาก Firebase RTDB + Rebalancing 101
 
-5 แท็บ:
+6 แท็บ:
   📊 Live Dashboard   — อ่าน Firebase ครั้งเดียวต่อการโหลดหน้า (lego_live_data.Snapshot) แล้วแสดงใน
                         st.fragment: ตัวเลือก Chain (จำไว้ใน URL ?chain=) → หัวข้อ "หุ้น · Live" พร้อมสถานะ
                         สด/ค้าง/ผิดพลาด เวลาอัปเดต และปุ่มรีเฟรช → ตัวกรองวัน (UTC) → แท็บย่อย
@@ -13,6 +13,8 @@
                         4 path ไม่ส่ง order ไม่สร้าง token + lego_positions.py · chain ของ bot จาก PROD) · ยังไม่คิด premium
                         + กราฟเวลา Eₙ เฉลี่ยต่อวัน · ต้นทุน option (ev) · Cash Burn
                           (สวิตช์ต่อเส้นเฉลี่ยจน LEAPS หมดอายุ · ค่าเริ่มต้นเปิด)
+  🎯 Payoff_v2        — เหมือน 🎯 Payoff แต่รองรับขา long put เพิ่มเข้ามา (ทั้งข้อมูล น้ำหนัก delta กราฟ สมการ และ ev)
+                        แยกใน lego_goal_v2.py โดยไม่แก้พฤติกรรมเดิมของแท็บ 🎯 Payoff
   🎓 Rebalancing 101  — playground เชิงสอน "gated demo (DNA gate + บัญชีแบบแช่แข็ง)"
                         ไม่ต้องมี Firebase: สุ่มราคา -> เดิน ledger gated_theoretical_v2
                         เห็นว่ารอบ "จำนวนสั่ง = 0" (pass/แช่แข็ง) ถูกบันทึกอย่างไร
@@ -98,6 +100,7 @@ from lego_charts import (MAX_ACT_MARKERS, PLOTLY_CONFIG, ledger_figure,
 # แท็บ 🎯 Payoff — position จริงจาก Webull (อ่านอย่างเดียว) + chain ของ bot · reload guard แบบเดียวกับด้านบน
 # (hot deploy ต้องไม่ได้โมดูลรุ่นเก่าปนกับหน้าใหม่)
 import lego_goal as goal
+import lego_goal_v2 as goal_v2
 import lego_positions as positions
 import lego_webull_read as _lego_webull_read
 
@@ -107,6 +110,8 @@ if getattr(positions, "POSITIONS_SCHEMA", 0) < 2:   # 2 = LegoChain มี fills
     positions = importlib.reload(positions)
 if getattr(goal, "GOAL_SCHEMA", 0) < 15:         # 15 = Cash Burn ตอนนี้ รายวัน ค่าเริ่มต้นปิด (legendonly)
     goal = importlib.reload(goal)
+if getattr(goal_v2, "GOAL_V2_SCHEMA", 0) < 1:    # 1 = Payoff_v2 รองรับขา long put
+    goal_v2 = importlib.reload(goal_v2)
 
 from lego_webull_read import WebullReadError, fetch_account_snapshot, redact
 
@@ -981,6 +986,206 @@ def render_goal_tab() -> None:
     goal_panel(snap, chains, chain_issues)
 
 
+# ---------------------------------------------------------------- แท็บ 🎯 Payoff_v2 (รองรับขา long put)
+
+GOAL_V2_NOTE = ("ยังไม่คิด premium: ขา LEAPS / ขา Put = intrinsic เทียบจาก P₀ (เริ่มที่ 0 ที่ P₀ เหมือนเป้า) · "
+                "ขาหุ้นใช้ ln แบบ bot rebalance · Payoff + Eₙ = Payoff + ส่วนเกินสะสมของ bot ถึงวันนี้ "
+                "(ค่าคงที่ทั้งเส้น ไม่รวม Eₙ ในอนาคต · แถบจางระหว่างเส้น Payoff กับ Payoff + Eₙ = Eₙ) · "
+                "หน่วยเป็น model ไม่ใช่ P/L ของบัญชี")
+GOAL_V2_CASH_NOTE = ("Eₙ และ Aₙ = ค่าที่ bot บันทึกต่อ fill (execution_cashflow.finalized_runs = Order audit ที่ FILLED) · "
+                     "เส้นเฉลี่ยผ่าน Eₙ ตอนนี้ = การ์ด Eₙ สะสม (bot) (แท็บ Live ปรับ genesis baseline จึงอาจต่างเล็กน้อย) · "
+                     "t0 = เวลาแถวแรกของ chain (ราคา P₀) · ค่าเฉลี่ยใช้วันปฏิทิน (รวมวันตลาดปิด) · "
+                     "ต้นทุน ev ใช้ cost_price ของ LEAPS / Put ใน Webull ลบ intrinsic ที่ P₀ · Cash Burn ติดลบเท่านั้น "
+                     "และค้างค่าที่ลึกที่สุด (รวมพอร์ต = รวม Aₙ ทุกตัวก่อน) · ขั้นบันไดเทาบาง + จุดแดง = Cash Burn ตอนนี้ "
+                     "รายวัน min(0, Σ Aₙ) ณ 00:00 UTC (= ปิดวันก่อนหน้า · วันละ 1 ขั้น · จุดแดงทุกครั้งที่ขั้นเปลี่ยน "
+                     "· ปลายเส้น = ตอนนี้ · ค่าเริ่มต้นปิด คลิกชื่อใน legend เพื่อเปิด)")
+
+
+def _goal_v2_refresh_button() -> None:
+    """อ่าน Webull + Firebase ใหม่ · กดซ้ำได้หลัง cooldown 30 วินาที (กัน rate limit ร่วมกับ bot)"""
+    now = pd.Timestamp.now(tz="UTC").timestamp()
+    wait = WEBULL_COOLDOWN_S - (now - float(st.session_state.get("goal_refreshed_at", 0.0)))
+    if st.button("⟳ รีเฟรช", key="goal_v2_refresh", disabled=wait > 0,
+                 help=(f"รีเฟรชได้อีกใน {wait:.0f} วินาที" if wait > 0
+                       else f"ข้อมูลเก็บไว้ {WEBULL_TTL_S // 60} นาที กดเพื่อดึงใหม่")):
+        st.session_state["goal_refreshed_at"] = now
+        _webull_snapshot.clear()
+        _bot_chains.clear()
+        st.rerun()
+
+
+def _goal_v2_cards(items: list, total: dict, combined: bool) -> None:
+    """8–9 การ์ด 2 แถว · รวมพอร์ต = ผลรวมของแต่ละตัวที่ราคาตอนนี้ของตัวเอง · น้ำหนักเทียบ Σ FIX_C · เพิ่มขา Put เมื่อมี put"""
+    has_puts = any(i.puts for i in items)
+    top = st.columns(5 if has_puts else 4)
+    bottom = st.columns(4)
+    if combined:
+        top[0].metric("ตอนนี้ (% ของ P₀)", f"{goal_v2.portfolio_pct_now(items):.1f}%",
+                      help=("ค่าเฉลี่ยเรขาคณิตถ่วงด้วย FIX_C ของแต่ละตัว ("
+                            + " · ".join(f"{i.symbol} {i.pct_now:.1f}%" for i in items)
+                            + ") — ที่ % นี้เส้นเป้ารวมเท่ากับผลรวมเป้าตอนนี้พอดี"))
+    else:
+        inputs = items[0]
+        top[0].metric("ราคาตอนนี้", f"{inputs.spot:,.2f}",
+                      help=f"P₀ ของ chain {inputs.p0:,.2f} · ตอนนี้ {inputs.pct_now:.1f}% ของ P₀")
+    base = f"FIX_C {total['fix_c']:,.0f}" + (" (รวมทุกตัว)" if combined else "")
+    top[1].metric("ขาหุ้น (% FIX_C)", _percent(total["stock_weight"]), help=f"หุ้นจริง × ราคาตอนนี้ ÷ {base}")
+    call_text = " + ".join(
+        f"{i.symbol} {' + '.join(f'{c.leaps_shares / 100:g}×C{c.strike:g}' for c in i.calls)}"
+        for i in items if i.calls) or "—"
+    top[2].metric("ขา LEAPS (% FIX_C)", _percent(total["leaps_weight"]),
+                  help=(f"{call_text} · Σ delta × 100 × สัญญา × ราคาตอนนี้ ÷ {base}"
+                        + (" · ไม่มี delta ของ LEAPS บางขา" if total["leaps_weight"] is None else "")))
+    if has_puts:
+        put_text = " + ".join(
+            f"{i.symbol} {' + '.join(f'{p.put_shares / 100:g}×P{p.strike:g}' for p in i.puts)}"
+            for i in items if i.puts)
+        top[3].metric("ขา Put (% FIX_C)", _percent(total["put_weight"]),
+                      help=(f"{put_text} · Σ delta × 100 × สัญญา × ราคาตอนนี้ ÷ {base}"
+                            + (" · ไม่มี delta ของขา Put บางขา" if total["put_weight"] is None else "")))
+        top[4].metric("ครอบคลุม FIX_C", _percent(total["coverage"]),
+                      help="ขาหุ้น + ขา LEAPS + ขา Put (net delta)")
+    else:
+        top[3].metric("ครอบคลุม FIX_C", _percent(total["coverage"]))
+    bottom[0].metric("Payoff ตอนนี้", _signed(total["payoff"]), help=f"เป้าตอนนี้ {_signed(total['goal'])}")
+    bottom[1].metric("ห่างจากเป้าตอนนี้", _signed(total["gap"]))
+    no_e = "ไม่มี Eₙ ใน state ของ bot (บางตัว)" if combined else "ไม่มี Eₙ ใน state ของ bot"
+    bottom[2].metric("Eₙ สะสม (bot)", _signed(total["excess"]),
+                     help=no_e if total["excess"] is None else "ส่วนเกินสะสมของ chain ถึงวันนี้ (Aₙ − R_basis)")
+    bottom[3].metric("Payoff + Eₙ ตอนนี้", _signed(total["payoff_e"]),
+                     help=no_e if total["gap_e"] is None else f"ห่างจากเป้า + Eₙ {_signed(total['gap_e'])}")
+
+
+def _goal_v2_cash_chart(picked: list, combined: bool, now, theme) -> dict | None:
+    """กราฟเวลา (Payoff_v2): Eₙ เฉลี่ยต่อวัน · ต้นทุน option (ev รวม call/put) · Cash Burn สะสม"""
+    df = goal_v2.cash_timeline(picked, now)
+    name = "รวมพอร์ต" if combined else picked[0].symbol
+    st.markdown(f"**{name} · Eₙ เทียบต้นทุน option (ev) และ Cash Burn ตามเวลา**")
+    if df.empty:
+        st.caption("ยังไม่มีเวลาเริ่ม chain หรือ fill ของ bot จึงยังไม่มีกราฟเวลา")
+        _goal_notes(goal_v2.cash_summary(picked, now)["notes"])
+        return None
+    expiry = goal_v2.first_expiry(picked)
+    to_expiry = st.toggle(
+        "ต่อเส้นเฉลี่ยจน LEAPS หมดอายุ", value=True, key="goal_v2_cash_to_expiry", disabled=expiry is None,
+        help=("ไม่มีวันหมดอายุของ option" if expiry is None else
+              "เปิด (ค่าเริ่มต้น) = ต่อเส้นประจน option หมดอายุเร็วสุด "
+              f"(เร็วสุด {expiry:%Y-%m-%d %H:%M} UTC) · ปิด = เส้นประต่อถึงวันคืนทุน ev · ไม่เปลี่ยนวันคืนทุน"))
+    summary = goal_v2.cash_summary(picked, now, to_expiry=to_expiry and expiry is not None)
+    per_day = summary["per_day"]
+    subtitle = (f"Eₙ {_signed(summary['excess'])} · เฉลี่ย "
+                + ("—" if per_day is None else f"{per_day:+,.2f} USD/วัน ใน {summary['days']:,.1f} วันตั้งแต่ t0")
+                + f" · ต้นทุน ev {_signed(summary['ev_cost'])} · คืนทุน ev: {goal_v2.breakeven_text(summary)}"
+                + f" · Cash Burn {_signed(summary['cash_burn'])}"
+                + f" · Cash Burn ตอนนี้ {_signed(summary['cash_burn_now'])}")
+    if summary["to_expiry"]:
+        subtitle += (f" · เฉลี่ย ณ LEAPS หมดอายุ {summary['expiry']:%Y-%m-%d}: "
+                     f"{_signed(goal_v2.trend_value(summary, summary['expiry']))}")
+    fig = goal_v2.cash_figure(df, summary, theme=theme, title=f"{name} · Eₙ เทียบต้นทุน option (ev)",
+                              subtitle=subtitle)
+    config = dict(goal_v2.CASH_CONFIG, toImageButtonOptions=dict(
+        goal_v2.CASH_CONFIG["toImageButtonOptions"], filename=f"goal_v2_cash_{'portfolio' if combined else name}"))
+    st.plotly_chart(fig, theme=None, config=config, key="goal_v2_cash_chart")
+    st.caption(GOAL_V2_CASH_NOTE)
+    _goal_notes(summary["notes"])
+    return summary
+
+
+def _render_goal_v2(snap: dict, chains: dict, chain_issues: dict, now) -> None:
+    head, action = st.columns([6, 1], vertical_alignment="center")
+    with head:
+        st.subheader("🎯 Payoff_v2 · เทียบเป้า FIX_C")
+        st.caption(_webull_status_line(snap) + " · อ่านอย่างเดียว · รองรับ long put · ยังไม่คิด premium")
+    with action:
+        _goal_v2_refresh_button()
+    books, notes = positions.build_books(snap, chains, chain_issues, now)
+    skipped = [n[len(positions.SKIP_PREFIX):] for n in notes if n.startswith(positions.SKIP_PREFIX)]
+    if skipped:
+        st.warning("ข้อมูลไม่ครบ: ข้าม position ที่อ่านไม่ได้ — " + " · ".join(dict.fromkeys(skipped))
+                   + " (ข้อความนี้มีแค่ชื่อ field ไม่มีค่าบัญชี ส่งให้ผู้ดูแลเพื่อแก้ได้)")
+    notes = list(snap.get("notes") or []) + [n for n in notes if not n.startswith(positions.SKIP_PREFIX)]
+    items, issues = goal_v2.collect(books)
+    if not items:
+        st.info("ยังไม่มีตัวที่คำนวณได้ (ดูเหตุผลด้านล่าง)" if books else "ไม่มี position ในบัญชีตอนนี้")
+        _goal_notes(issues + notes)
+        return
+    choices = [i.symbol for i in items] + ([goal_v2.ALL] if len(items) > 1 else [])
+    if st.session_state.get("goal_v2_symbol") not in choices:
+        st.session_state["goal_v2_symbol"] = choices[-1]
+    pick = st.segmented_control("ตัว", choices, key="goal_v2_symbol") or choices[-1]
+    combined = pick == goal_v2.ALL
+    picked = items if combined else [next(i for i in items if i.symbol == pick)]
+    total = goal_v2.summary(picked)
+    _goal_v2_cards(picked, total, combined)
+    theme = _streamlit_theme()
+    stamp = pd.Timestamp(now).tz_convert("UTC").strftime("%Y-%m-%d %H:%M UTC")
+    if combined:
+        axis = goal_v2.portfolio_axis(picked)
+        df = goal_v2.portfolio_curves(picked, goal_v2.pct_grid(picked))
+        fig = goal_v2.goal_figure(df, axis, now=(goal_v2.portfolio_pct_now(picked), total), theme=theme,
+                                  title="รวมพอร์ต · Payoff + Eₙ เทียบเป้า",
+                                  subtitle=(f"{len(picked)} ตัว · Σ FIX_C {total['fix_c']:,.0f} · ครอบคลุม "
+                                            f"{_percent(total['coverage'])} · Σ Eₙ {_signed(total['excess'])} · {stamp}"))
+        filename, equations = "goal_v2_portfolio", goal_v2.portfolio_equation_text(picked)
+    else:
+        inputs = picked[0]
+        axis = goal_v2.symbol_axis(inputs)
+        df = goal_v2.goal_curves(inputs, goal_v2.goal_grid(inputs))
+        fig = goal_v2.goal_figure(df, axis, now=(inputs.spot, goal_v2.goal_at(inputs)), theme=theme,
+                                  title=f"{inputs.symbol} · Payoff + Eₙ เทียบเป้า",
+                                  subtitle=(f"FIX_C {inputs.fix_c:,.0f} · P₀ {inputs.p0:,.2f} · หุ้น {inputs.shares:,.2f} "
+                                            f"+ {'Option' if inputs.puts else 'LEAPS'} {inputs.option_text()} · "
+                                            f"ครอบคลุม {_percent(inputs.coverage)} · "
+                                            f"Eₙ {_signed(inputs.excess)} · {stamp}"))
+        filename, equations = f"goal_v2_{inputs.symbol}", goal_v2.equation_text(inputs)
+    config = dict(goal_v2.CHART_CONFIG, toImageButtonOptions=dict(
+        goal_v2.CHART_CONFIG["toImageButtonOptions"], filename=filename))
+    st.plotly_chart(fig, theme=None, config=config, key="goal_v2_chart")
+    st.caption(GOAL_CHART_HINT)
+    st.markdown("**ห่างจากเป้า** = Payoff − เป้า และ Payoff + Eₙ − เป้า (เส้น 0 = เป้า) · "
+                "ตอนเริ่มเปิดเฉพาะ ห่างจากเป้า + Eₙ (อีกเส้นคลิกชื่อใน legend)")
+    st.plotly_chart(goal_v2.gap_figure(df, axis, theme=theme), theme=None, config=config, key="goal_v2_gap_chart")
+    st.caption(GOAL_V2_NOTE)
+    cash = _goal_v2_cash_chart(picked, combined, now, theme)
+    with st.expander("สมการ (ชื่อตัวแปร + ค่าจริงที่ราคาตอนนี้)", expanded=True):
+        st.code(equations if cash is None else f"{equations}\n\n{goal_v2.cash_equation_text(picked, cash)}",
+                language=None)
+    with st.expander("ทุกตัว (ค่าที่ราคาตอนนี้)"):
+        table = goal_v2.overview_table(items)
+        st.dataframe(table, hide_index=True, column_config={
+            col: st.column_config.NumberColumn(format="%.2f") for col in table.columns if col not in ("ตัว", "LEAPS")})
+    _goal_notes(issues + notes)
+
+
+@st.fragment
+def goal_v2_panel(snap: dict, chains: dict, chain_issues: dict) -> None:
+    """เนื้อหาแท็บ Payoff_v2 — กดเลือกในแท็บ rerun แค่ส่วนนี้ (ไม่เรียก Webull / Firebase ซ้ำ)"""
+    try:
+        _render_goal_v2(snap, chains, chain_issues, pd.Timestamp.now(tz="UTC").to_pydatetime())
+    except Exception as exc:                 # ไม่พาแท็บอื่นล้ม
+        st.error(f"แสดงแท็บ Payoff_v2 ไม่ได้ ({type(exc).__name__}: {redact(exc)})")
+
+
+def render_goal_v2_tab() -> None:
+    if not _webull_ready():
+        st.info("ตั้ง st.secrets: WEBULL_APP_KEY, WEBULL_APP_SECRET, WEBULL_REGION_ID และ WEBULL_TOKEN_TXT "
+                "ก่อน จึงจะเห็น Payoff_v2 เทียบเป้าจาก position จริง (แท็บนี้อ่านอย่างเดียว ไม่ส่ง order ไม่สร้าง token)")
+        return
+    try:
+        with st.spinner("กำลังดึง position จาก Webull"):
+            snap = _webull_snapshot(_webull_fingerprint())
+    except Exception as exc:     # WebullReadError = ข้อความไทย (redact แล้ว) · อื่น ๆ = ชนิดเท่านั้น
+        st.error(f"ดึงข้อมูล Webull ไม่ได้ — {exc}" if isinstance(exc, WebullReadError)
+                 else f"ดึงข้อมูล Webull ไม่ได้ ({type(exc).__name__})")
+        return
+    try:
+        chains, chain_issues = _bot_chains()
+    except Exception as exc:     # ไม่มี FIX_C / P₀ = คำนวณไม่ได้ (fail closed) + เหตุผล
+        chains, chain_issues = {}, {}
+        st.caption(f"ⓘ อ่าน state ของ bot ไม่ได้ ({type(exc).__name__}) — ไม่มี FIX_C และ P₀")
+    goal_v2_panel(snap, chains, chain_issues)
+
+
 def main():
     st.set_page_config(page_title="LEGO PROD", layout="wide")
     st.title("🧬 LEGO Shannon Demon: PROD")
@@ -995,13 +1200,15 @@ def main():
                                  key="database") == DATABASE_PAPER
     render_prod_banner(paper)
 
-    # ลำดับแท็บ: Live → 🎯 Payoff → 101 → Web Apps → ⚡ Cheat Sheet (เทสต์เดิมกำหนดให้ Cheat Sheet เป็นแท็บสุดท้าย)
-    tab_live, tab_payoff, tab_101, tab_web, tab_cheat = st.tabs(
-        ["📊 Live Dashboard", "🎯 Payoff", "🎓 Rebalancing 101", "🌐 Web Apps", "⚡ Cheat Sheet"])
+    # ลำดับแท็บ: Live → 🎯 Payoff → 🎯 Payoff_v2 → 101 → Web Apps → ⚡ Cheat Sheet (เทสต์เดิมกำหนดให้ Cheat Sheet เป็นแท็บสุดท้าย)
+    tab_live, tab_payoff, tab_payoff_v2, tab_101, tab_web, tab_cheat = st.tabs(
+        ["📊 Live Dashboard", "🎯 Payoff", "🎯 Payoff_v2", "🎓 Rebalancing 101", "🌐 Web Apps", "⚡ Cheat Sheet"])
     with tab_live:
         render_live_dashboard(paper)
     with tab_payoff:
         render_goal_tab()
+    with tab_payoff_v2:
+        render_goal_v2_tab()
     with tab_101:
         render_rebalancing_101()
     with tab_web:
