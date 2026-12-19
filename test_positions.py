@@ -622,15 +622,16 @@ def test_a_skipped_position_is_a_warning_at_the_top(monkeypatch):
     app = goal_app(monkeypatch, snap=snapshot(positions=[STOCK, broken]))
     app.run(timeout=30)
     assert not app.exception
-    assert len(app.warning) == 2 and all(w.value.startswith("ข้อมูลไม่ครบ: ข้าม position ที่อ่านไม่ได้")
-                                         for w in app.warning)        # 🎯 Payoff + 🎯 Payoff_v2
+    assert len(app.warning) == 3 and all(w.value.startswith("ข้อมูลไม่ครบ: ข้าม position ที่อ่านไม่ได้")
+                                         for w in app.warning)        # 🎯 Payoff + 🎯 Payoff_v2 + 🎯 Payoff_v3
     assert "มี field: cost_price, currency" in app.warning[0].value and "-160.00" not in app.warning[0].value
 
 
 def test_the_reload_guards_and_the_removed_payoff_tab():
     import streamlit_app
     assert webull_read.SNAPSHOT_SCHEMA >= 2 and streamlit_app.goal.GOAL_SCHEMA >= 3
-    assert streamlit_app.goal_v2.GOAL_V2_SCHEMA >= 1
+    assert streamlit_app.positions.POSITIONS_SCHEMA >= 3
+    assert streamlit_app.goal_v2.GOAL_V2_SCHEMA >= 1 and streamlit_app.goal_v3.GOAL_V3_SCHEMA >= 1
     assert streamlit_app.positions.SKIP_PREFIX and callable(streamlit_app.positions.parse_occ)
     assert not hasattr(streamlit_app, "render_history_tab")             # แท็บ 🧪 ประวัติเป้า ถูกลบแล้ว
 
@@ -640,13 +641,37 @@ def test_a_webull_error_stays_inside_the_tab(monkeypatch):
     app.run(timeout=30)
     assert not app.exception
     assert [e.value for e in app.error] == ["ดึงข้อมูล Webull ไม่ได้ — token ใช้ไม่ได้ (HTTP 401 X) — "
-                                            "แท็บนี้ไม่สร้าง token ใหม่"] * 2      # 🎯 Payoff + 🎯 Payoff_v2
-    assert len(app.tabs) >= 8 and len(app.number_input) == 6          # แท็บอื่นยังอยู่ครบ
+                                            "แท็บนี้ไม่สร้าง token ใหม่"] * 3      # 🎯 Payoff + 🎯 Payoff_v2 + 🎯 Payoff_v3
+    assert len(app.tabs) >= 9 and len(app.number_input) == 6          # แท็บอื่นยังอยู่ครบ
 
 
 def test_an_unexpected_error_shows_only_its_type(monkeypatch):
     app = goal_app(monkeypatch, error=RuntimeError(f"leak {FAKE_TOKEN}"))
     app.run(timeout=30)
-    assert [e.value for e in app.error] == ["ดึงข้อมูล Webull ไม่ได้ (RuntimeError)"] * 2   # 🎯 Payoff + 🎯 Payoff_v2
+    assert [e.value for e in app.error] == ["ดึงข้อมูล Webull ไม่ได้ (RuntimeError)"] * 3   # 🎯 Payoff + v2 + v3
 
+
+def test_lego_chains_parses_beta_and_wing_occs_allows_untracked_wings():
+    wing_occ = "AAA270521C00015000"
+    state = dict(STATE, AAA_fake01={
+        **STATE["AAA_fake01"],
+        "beta": -193.27,
+        "wing_occs": ["AAA 270521C00015000"],
+    })
+    chains, issues = positions.lego_chains(state, ROWS)
+    assert not issues
+    ch = chains["AAA"]
+    assert ch.beta == pytest.approx(-193.27)
+    assert ch.wing_occs == (wing_occ,)
+
+    wing_leg = dict(V3_CALL, position_id="P9", legs=[{
+        **V3_CALL["legs"][0], "option_exercise_price": "15",
+    }])
+    legs, probs = positions.parse_positions([STOCK, V3_CALL, wing_leg], OPTION_QUOTES)
+    assert not probs
+    assert positions.check_consistency(legs, ch) is None
+    # ถ้าไม่มี wing_occs → check_consistency ยังต้อง reject 200 != 100
+    chains_without = positions.lego_chains(STATE, ROWS)[0]["AAA"]
+    reason = positions.check_consistency(legs, chains_without)
+    assert reason is not None and "200 หุ้น ≠ bot 100" in reason
 

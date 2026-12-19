@@ -304,9 +304,9 @@ def test_the_goal_tab_shows_weights_charts_and_equations(monkeypatch):
     assert any("stock_weight = shares · spot / fix_c" in c.value for c in tab.code)
     picker = app.button_group(key="goal_symbol")
     assert picker.value == "AAA" and list(picker.options) == ["AAA"]  # ตัวเดียว → ไม่มีรวมพอร์ต
-    assert [t.label for t in app.tabs][:6] == ["📊 Live Dashboard", "🎯 Payoff", "🎯 Payoff_v2",
+    assert [t.label for t in app.tabs][:7] == ["📊 Live Dashboard", "🎯 Payoff", "🎯 Payoff_v2", "🎯 Payoff_v3",
                                                "🎓 Rebalancing 101", "🌐 Web Apps", "⚡ Cheat Sheet"]
-    assert len(tab.get("plotly_chart")) == 3 and len(app.get("plotly_chart")) == 7
+    assert len(tab.get("plotly_chart")) == 3 and len(app.get("plotly_chart")) == 10
 
 
 def test_the_goal_tab_has_a_portfolio_choice(monkeypatch):
@@ -628,4 +628,4 @@ def test_the_portfolio_time_chart_sums_every_symbol(monkeypatch):
     tab = next(t for t in app.tabs if t.label == "🎯 Payoff")
     assert any(m.value.startswith("**รวมพอร์ต · Eₙ เทียบต้นทุน option") for m in tab.markdown)
     assert any("BBB: ไม่มีเวลาเริ่ม chain (t0) และยังไม่มี fill" in c.value for c in tab.caption)
-    assert len(tab.get("plotly_chart")) == 3 and len(app.get("plotly_chart")) == 7
+    assert len(tab.get("plotly_chart")) == 3 and len(app.get("plotly_chart")) == 10

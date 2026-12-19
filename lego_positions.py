@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-POSITIONS_SCHEMA = 2             # 2 = LegoChain มี fills + t0 (reload guard ของ streamlit_app)
+POSITIONS_SCHEMA = 3             # 3 = LegoChain มี fills + t0 + beta + wing_occs (reload guard ของ streamlit_app)
 RISK_FREE = 0.04                 # r ของ Black-Scholes · ไม่มีปันผล
 NEW_YORK = ZoneInfo("America/New_York")
 US_CLOSE = time(16, 0)           # option หมดอายุ 16:00 เวลา New York
@@ -324,6 +324,8 @@ class LegoChain:
     fills: tuple[Fill, ...] = ()           # เรียงตาม seq
     t0: pd.Timestamp | None = None         # เวลาแถวแรกของ chain (P₀) · ไม่มี → เวลา fill แรก
     t0_source: str | None = None           # "row" | "fill"
+    beta: float = 0.0                      # rollover offset: R = beta + FIX_C * ln(P / P0)
+    wing_occs: tuple[str, ...] = ()        # OCC ของ call wing นอกสมการ Q_real (check_consistency ไม่รวมเข้า core)
 
 
 def _stamp(value) -> pd.Timestamp:
@@ -426,19 +428,28 @@ def lego_chains(state_raw, rows_by_chain: Mapping | None,
         t0, t0_source = _time((starts or {}).get(key)), "row"
         if t0 is None:
             t0, t0_source = (fills[0].at, "fill") if fills else (None, None)
+        beta = _num(state.get("beta"))
+        if beta is None:
+            beta = _num(cash.get("beta"))
+        raw_wings = state.get("wing_occs")
+        wing_occs = (tuple(str(w).upper().replace(" ", "") for w in raw_wings if str(w).strip())
+                     if isinstance(raw_wings, Iterable) and not isinstance(raw_wings, (str, bytes, Mapping)) else ())
         chains[symbol] = LegoChain(
             chain_key=key, symbol=symbol, fix_c=fields["FIX_C (แถวล่าสุด)"],
             leaps_shares=fields["leaps_shares"], real_holdings=fields["หุ้นจริง (prev_holdings)"],
             p0=p0 if p0 and p0 > 0 else None, p_acted=fields["P_acted"], actual=fields["Aₙ"],
             r_basis=fields["R_basis"], excess=fields["Eₙ"], updated_at=str(state.get("updated_at") or ""),
-            fills=fills, t0=t0, t0_source=t0_source)
+            fills=fills, t0=t0, t0_source=t0_source,
+            beta=0.0 if beta is None else beta, wing_occs=wing_occs)
     return chains, issues
 
 
 def check_consistency(legs: Sequence[Leg], chain: LegoChain, tol: float = CONSISTENCY_TOL) -> str | None:
-    """Webull กับ bot เห็นตรงกันไหม: หุ้นจริง และ LEAPS (long call × multiplier) · ไม่ตรง → เหตุผล"""
+    """Webull กับ bot เห็นตรงกันไหม: หุ้นจริง และ LEAPS (long call × multiplier ไม่รวม wing_occs) · ไม่ตรง → เหตุผล"""
     real = sum(leg.qty for leg in legs if leg.kind == "stock")
-    leaps = sum(leg.qty * leg.multiplier for leg in legs if leg.kind == "call" and leg.qty > 0)
+    wings = set(getattr(chain, "wing_occs", ()) or ())
+    leaps = sum(leg.qty * leg.multiplier for leg in legs
+                if leg.kind == "call" and leg.qty > 0 and (leg.occ or "") not in wings)
     if abs(real - chain.real_holdings) > tol + 1e-9:
         return (f"{chain.symbol}: หุ้นจริงใน Webull {real:,.2f} ≠ bot {chain.real_holdings:,.2f} "
                 "— ไม่ใช้ chain นี้จนกว่าจะตรงกัน")
