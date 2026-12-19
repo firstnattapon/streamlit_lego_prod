@@ -59,7 +59,7 @@ FIREBASE_DB_URL_PAPER = "https://lego-firebase-paper.asia-southeast1.firebasedat
 
 ## ไฟล์หลัก
 
-- `streamlit_app.py` — หน้า Live Dashboard, Payoff, Rebalancing 101, Web Apps และ Cheat Sheet (เรียงตามแท็บ)
+- `streamlit_app.py` — หน้า Live Dashboard, Payoff, Payoff_v2, Rebalancing 101, Web Apps และ Cheat Sheet (เรียงตามแท็บ)
 - `web_apps/` — คู่มือ/playground แบบ HTML ล้วน แสดงใน iframe ผ่าน `components.html`
   (รายละเอียดด้านล่าง)
 - `cheat_sheet/` — แผนภาพ Mermaid `.mmd` + ภาพ PNG ที่ render ไว้ + `summary.md` (สรุป 10 ข้อ + ประโยคเดียว) ·
@@ -75,6 +75,7 @@ FIREBASE_DB_URL_PAPER = "https://lego-firebase-paper.asia-southeast1.firebasedat
 - `lego_webull_read.py` — อ่าน position + quote จาก Webull OpenAPI **อ่านอย่างเดียว** (GET 4 path, ไม่ส่ง order,
   ไม่สร้าง token, ไม่เขียนไฟล์ — พิสูจน์ใน `test_positions.py`)
 - `lego_goal.py` — สูตรและกราฟของแท็บ 🎯 Payoff (แยกโมดูล: ไม่ import `lego_positions` / streamlit — `test_goal.py`)
+- `lego_goal_v2.py` — สูตรและกราฟของแท็บ 🎯 Payoff_v2 (รองรับขา long put เพิ่มเติม โดยไม่กระทบ `lego_goal.py` — `test_goal_v2.py`)
 - `requirements.txt` — dependency ที่ pin แล้ว
 - `docs/` — คู่มือและแผนการเรียนรู้เพิ่มเติม
 
@@ -235,6 +236,21 @@ key ชุดนี้ส่ง order ได้ แท็บนี้จึง�
   และเขียน `conf/token.txt` — แท็บนี้ไม่สร้าง/ต่ออายุ token และไม่เขียนไฟล์ใด ๆ
 - log ของ SDK (ซึ่งพิมพ์ header ที่มี token ตอน Webull ตอบ error) ถูกปิดไม่ให้ขึ้น log ของแอป · ข้อความ error ปิดค่าลับเป็น `***`
   · ถ้าตั้ง `WEBULL_API_DEBUG` แท็บจะไม่ทำงาน
+
+## แท็บ 🎯 Payoff_v2
+
+แท็บแยกจาก `🎯 Payoff` (สูตรและกราฟอยู่ใน `lego_goal_v2.py` โดยไม่แก้พฤติกรรมเดิมของ `lego_goal.py`)
+ใช้ Webull read-only (`lego_webull_read.py` / `lego_positions.py`) และ state ของ bot ชุดเดียวกับ `🎯 Payoff`
+แต่เพิ่มการรองรับขา **long put** ครบทุกส่วน (ยังคง fail closed สำหรับขา short ทั้งหุ้น, call และ put):
+
+- **Payoff**: `put_leg = Σ put_shares · [max(0, K − x) − max(0, K − P₀)]` (เริ่มที่ `0` ที่ `P₀` เหมือนขา LEAPS)
+  และ `payoff = stock_leg + leaps_leg + put_leg` · เส้น `ขา Put` บนกราฟหลักแสดงเมื่อมี put (ค่าเริ่มต้นปิดเป็น `legendonly`)
+  และป้ายเส้นตั้งแยก `K … (C)` / `K … (P)` (ยุบเป็น `K … (C+P)` เมื่อ strike ตรงกัน)
+- **น้ำหนักและครอบคลุม**: `put_weight = Σ delta · put_shares · spot / fix_c` (delta ของ put ติดลบ) ·
+  `coverage = stock_weight + leaps_weight + put_weight` (net delta) · เมื่อมีตัวที่ถือ put จะเพิ่มการ์ด `ขา Put (% FIX_C)` และคอลัมน์ `ขา Put %`
+- **กราฟเวลาและต้นทุน option (ev)**:
+  `ev_cost = Σ leaps_shares · (cost − max(0, P₀ − K)) + Σ put_shares · (cost − max(0, K − P₀))`
+  และ `first_expiry` ใช้วันหมดอายุเร็วสุดจากทั้งขา call และขา put
 
 ## แท็บ Live Dashboard
 

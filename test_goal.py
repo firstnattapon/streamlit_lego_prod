@@ -294,18 +294,19 @@ def test_the_goal_tab_shows_weights_charts_and_equations(monkeypatch):
     app = goal_app(monkeypatch)
     app.run(timeout=30)
     assert not app.exception and not app.error, [e.value for e in app.error]
-    metrics = {m.label: m.value for m in app.metric}
+    tab = next(t for t in app.tabs if t.label == "🎯 Payoff")
+    metrics = {m.label: m.value for m in tab.metric}
     assert metrics["ขาหุ้น (% FIX_C)"] == "36.0%" and metrics["ขา LEAPS (% FIX_C)"] == "48.0%"
     assert metrics["ครอบคลุม FIX_C"] == "84.0%" and metrics["ราคาตอนนี้"] == "9.00"
     assert metrics["Payoff ตอนนี้"] == "-156.89" and metrics["ห่างจากเป้าตอนนี้"] == "+1.15"
     assert metrics["Eₙ สะสม (bot)"] == "+20.00" and metrics["Payoff + Eₙ ตอนนี้"] == "-136.89"
     assert all(s.key != "goal_range" for s in app.slider)              # ไม่มีสไลเดอร์ช่วงราคาแล้ว
-    assert any("stock_weight = shares · spot / fix_c" in c.value for c in app.code)
+    assert any("stock_weight = shares · spot / fix_c" in c.value for c in tab.code)
     picker = app.button_group(key="goal_symbol")
     assert picker.value == "AAA" and list(picker.options) == ["AAA"]  # ตัวเดียว → ไม่มีรวมพอร์ต
-    assert [t.label for t in app.tabs][:5] == ["📊 Live Dashboard", "🎯 Payoff", "🎓 Rebalancing 101", "🌐 Web Apps",
-                                               "⚡ Cheat Sheet"]          # 🎯 Payoff ต่อจาก Live
-    assert len(app.get("plotly_chart")) == 4          # 101 + 🎯 Payoff (กราฟหลัก + ห่างจากเป้า + กราฟเวลา)
+    assert [t.label for t in app.tabs][:6] == ["📊 Live Dashboard", "🎯 Payoff", "🎯 Payoff_v2",
+                                               "🎓 Rebalancing 101", "🌐 Web Apps", "⚡ Cheat Sheet"]
+    assert len(tab.get("plotly_chart")) == 3 and len(app.get("plotly_chart")) == 7
 
 
 def test_the_goal_tab_has_a_portfolio_choice(monkeypatch):
@@ -571,11 +572,12 @@ def test_the_goal_tab_draws_the_time_chart_from_the_first_row(monkeypatch):
     app = goal_app(monkeypatch, all_rows=ALL_ROWS)
     app.run(timeout=30)
     assert not app.exception
-    assert any(m.value == "**AAA · Eₙ เทียบต้นทุน option (ev) และ Cash Burn ตามเวลา**" for m in app.markdown)
-    text = next(c.value for c in app.code if "กราฟเวลา" in c.value)
+    tab = next(t for t in app.tabs if t.label == "🎯 Payoff")
+    assert any(m.value == "**AAA · Eₙ เทียบต้นทุน option (ev) และ Cash Burn ตามเวลา**" for m in tab.markdown)
+    text = next(c.value for c in tab.code if "กราฟเวลา" in c.value)
     assert "t0 2026-11-10 14:30 UTC (แถวแรก)" in text                 # แถว version 1 ไม่ใช่ fill แรก
     assert "ev = 100 · (4.9 − max(0, 10 − 7)) = +190.00" in text and "cash_burn -150.00" in text
-    assert not any("t0 = เวลา fill แรก" in c.value for c in app.caption)
+    assert not any("t0 = เวลา fill แรก" in c.value for c in tab.caption)
 
 
 def test_the_goal_tab_expiry_switch_starts_on_and_can_be_turned_off(monkeypatch):
@@ -584,12 +586,14 @@ def test_the_goal_tab_expiry_switch_starts_on_and_can_be_turned_off(monkeypatch)
     app.run(timeout=30)
     assert not app.exception and not app.error
     switch = app.toggle(key="goal_cash_to_expiry")
+    tab = next(t for t in app.tabs if t.label == "🎯 Payoff")
     assert switch.value is True and not switch.disabled                     # ค่าเริ่มต้นเปิด
-    assert any("ต่อเส้นเฉลี่ยจน LEAPS หมดอายุ 2027-05-21 20:00 UTC" in c.value for c in app.code)
+    assert any("ต่อเส้นเฉลี่ยจน LEAPS หมดอายุ 2027-05-21 20:00 UTC" in c.value for c in tab.code)
     switch.set_value(False).run(timeout=30)
     assert not app.exception and not app.error
+    tab = next(t for t in app.tabs if t.label == "🎯 Payoff")
     assert app.toggle(key="goal_cash_to_expiry").value is False
-    assert not any("ต่อเส้นเฉลี่ยจน LEAPS หมดอายุ" in c.value for c in app.code)   # ปิด = ต่อถึงวันคืนทุน
+    assert not any("ต่อเส้นเฉลี่ยจน LEAPS หมดอายุ" in c.value for c in tab.code)   # ปิด = ต่อถึงวันคืนทุน
 
 
 def test_without_a_leaps_expiry_the_switch_is_disabled_and_adds_no_note(monkeypatch):
@@ -598,19 +602,21 @@ def test_without_a_leaps_expiry_the_switch_is_disabled_and_adds_no_note(monkeypa
     app = goal_app(monkeypatch, all_rows=ALL_ROWS)
     app.run(timeout=30)
     assert not app.exception and not app.error
+    tab = next(t for t in app.tabs if t.label == "🎯 Payoff")
     switch = app.toggle(key="goal_cash_to_expiry")
     assert switch.disabled and switch.value is True                     # กดไม่ได้ · ไม่ส่ง to_expiry ให้สูตร
-    assert not any("ไม่มีวันหมดอายุ LEAPS" in c.value for c in app.caption)
-    assert not any("ต่อเส้นเฉลี่ยจน LEAPS หมดอายุ" in c.value for c in app.code)
-    assert any("กราฟเวลา" in c.value for c in app.code)
+    assert not any("ไม่มีวันหมดอายุ LEAPS" in c.value for c in tab.caption)
+    assert not any("ต่อเส้นเฉลี่ยจน LEAPS หมดอายุ" in c.value for c in tab.code)
+    assert any("กราฟเวลา" in c.value for c in tab.code)
 
 
 def test_without_the_first_row_t0_falls_back_to_the_first_fill(monkeypatch):
     app = goal_app(monkeypatch)
     app.run(timeout=30)
     assert not app.exception and not app.error
-    assert any("AAA: อ่านเวลาแถวแรกของ chain ไม่ได้ — t0 = เวลา fill แรก" in c.value for c in app.caption)
-    assert "t0 2026-11-10 15:00 UTC (fill แรก)" in next(c.value for c in app.code if "กราฟเวลา" in c.value)
+    tab = next(t for t in app.tabs if t.label == "🎯 Payoff")
+    assert any("AAA: อ่านเวลาแถวแรกของ chain ไม่ได้ — t0 = เวลา fill แรก" in c.value for c in tab.caption)
+    assert "t0 2026-11-10 15:00 UTC (fill แรก)" in next(c.value for c in tab.code if "กราฟเวลา" in c.value)
 
 
 def test_the_portfolio_time_chart_sums_every_symbol(monkeypatch):
@@ -619,6 +625,7 @@ def test_the_portfolio_time_chart_sums_every_symbol(monkeypatch):
                    state=state, rows=rows)
     app.run(timeout=30)
     assert not app.exception and not app.error, [e.value for e in app.error]
-    assert any(m.value.startswith("**รวมพอร์ต · Eₙ เทียบต้นทุน option") for m in app.markdown)
-    assert any("BBB: ไม่มีเวลาเริ่ม chain (t0) และยังไม่มี fill" in c.value for c in app.caption)
-    assert len(app.get("plotly_chart")) == 4
+    tab = next(t for t in app.tabs if t.label == "🎯 Payoff")
+    assert any(m.value.startswith("**รวมพอร์ต · Eₙ เทียบต้นทุน option") for m in tab.markdown)
+    assert any("BBB: ไม่มีเวลาเริ่ม chain (t0) และยังไม่มี fill" in c.value for c in tab.caption)
+    assert len(tab.get("plotly_chart")) == 3 and len(app.get("plotly_chart")) == 7
