@@ -70,7 +70,7 @@ SHORT = {"goal": "เป้า", "stock_leg": "หุ้น", "leaps_leg": "LEAP
          "payoff": "Payoff", "payoff_e": "Payoff+Eₙ"}
 SHOWN = ("goal", "payoff_e")        # ค่าเริ่มต้นเปิดเฉพาะเป้า + Payoff + Eₙ (ไม่มี Eₙ → เป้า + Payoff) · ที่เหลือคลิก legend
 GAP_SHOWN = "gap_e"                 # กราฟห่างจากเป้า: ค่าเริ่มต้นเปิดเฉพาะ ห่างจากเป้า + Eₙ (ไม่มี Eₙ → ห่างจากเป้า)
-RANGE_HI = 1.5                      # แกนราคา 0 ถึง 1.5 × P₀ (รวมพอร์ต: 0 ถึง 150% ของ P₀)
+RANGE_HI = 2.0                      # แกน 0 ถึง 2 × P₀ → P₀ (100%) อยู่กึ่งกลางแกน (v4)
 MIN_FRACTION = 0.01                 # ln(0) = −∞ → ข้อมูลเริ่มที่ 1% ของ P₀ (แกนยังเริ่มที่ 0)
 Y_FIT_FROM = 0.25                   # แกน y พอดีกับค่าตั้งแต่ 25% ของ P₀ (ซ้ายกว่านั้น ln ลงลึกจนกราฟแบน)
 GRID_POINTS = 301
@@ -546,7 +546,7 @@ def _layout(tok: dict, axis: Axis, *, height: int, title: str | None, subtitle: 
             y_range: list[float]) -> dict:
     text = dict(color=tok["text_secondary"], family=FONT_FAMILY, size=12)
     layout = dict(
-        height=height, margin=dict(l=8, r=96, t=118 if title else 72, b=8),
+        height=height, margin=dict(l=72, r=96, t=118 if title else 72, b=8),
         paper_bgcolor=tok["surface"], plot_bgcolor=tok["surface"],
         font=dict(family=FONT_FAMILY, size=13, color=tok["text_secondary"]),
         hovermode="x unified", hoverdistance=-1,
@@ -561,7 +561,7 @@ def _layout(tok: dict, axis: Axis, *, height: int, title: str | None, subtitle: 
                    hoverformat=",.2f", showspikes=True, spikemode="across", spikesnap="cursor",
                    spikethickness=1, spikedash="solid", spikecolor=tok["axis"],
                    unifiedhovertitle=dict(text=axis.hover)),
-        yaxis=dict(title=dict(text=y_title, font=text), tickfont=text, automargin=True, range=y_range,
+        yaxis=dict(title=dict(text=y_title, font=text), tickfont=text, automargin=False, range=y_range,
                    tickformat=",.0f", hoverformat=",.2f", showgrid=True, gridcolor=tok["grid"],
                    zeroline=True, zerolinecolor=tok["zero"], zerolinewidth=1, showline=False, ticks=""),
     )
@@ -682,7 +682,7 @@ def gap_figure(df: pd.DataFrame, axis: Axis, *, theme: str | None = None, height
                                font=dict(family=FONT_FAMILY, size=11, color=tok["text_secondary"]))
     layout = _layout(tok, axis, height=height, title=None, subtitle=None, y_title="ห่างจากเป้า (USD)",
                      y_range=y_range)
-    layout["margin"] = dict(l=8, r=24, t=56 if len(keys) > 1 else 24, b=8)
+    layout["margin"] = dict(l=72, r=96, t=56 if len(keys) > 1 else 24, b=8)
     fig.update_layout(**layout)
     return fig
 
