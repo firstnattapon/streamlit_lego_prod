@@ -60,7 +60,7 @@ def test_live_execution_dashboard_renders_with_mocked_read_only_firebase(
 
     assert not app.exception
     # 7 tabs + ข้อมูล/กราฟ inside Live + Summary and Diagrams inside the Cheat Sheet tab
-    assert len(app.tabs) == 11
+    assert len(app.tabs) == 12
     metric_labels = {item.label for item in app.metric}
     assert {"สถานะตัดสินใจล่าสุด", "DNA step", "Pₙ (USD)",
             "Eₙ สะสม (USD)"}.issubset(metric_labels)
