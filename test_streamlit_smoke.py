@@ -14,7 +14,7 @@ def test_app_starts_without_firebase_secrets_and_keeps_tab_ui():
 
     assert not app.exception
     assert len(app.title) == 1
-    assert len(app.tabs) == 9       # 7 tabs + Summary and Diagrams inside the Cheat Sheet tab
+    assert len(app.tabs) == 10      # 8 tabs + Summary and Diagrams inside the Cheat Sheet tab
     # The educational tab remains usable while the live tab explains that
     # Firebase secrets are absent. These counts protect its existing inputs;
     # the Web Apps and Cheat Sheet tabs add a radio, images and buttons, never a
