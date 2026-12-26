@@ -117,7 +117,7 @@ if getattr(goal_v2, "GOAL_V2_SCHEMA", 0) < 1:    # 1 = Payoff_v2 รองรั
     goal_v2 = importlib.reload(goal_v2)
 if getattr(goal_v3, "GOAL_V3_SCHEMA", 0) < 1:    # 1 = Payoff_v3 Sandbox (True Path + P_cap + beta + wing + Carry)
     goal_v3 = importlib.reload(goal_v3)
-if getattr(goal_v5, "GOAL_V5_SCHEMA", 0) < 1:    # 1 = Payoff_v5 (สำเนา Payoff_v2 + ชุดสูตร Payoff ใหม่ & ขาหุ้นใหม่)
+if getattr(goal_v5, "GOAL_V5_SCHEMA", 0) < 2:    # 2 = Payoff_v5 จัด P₀ (100%) กึ่งกลางแกน 0–200% และล็อก margin กราฟบน-ล่างตรงกัน
     goal_v5 = importlib.reload(goal_v5)
 
 from lego_webull_read import WebullReadError, fetch_account_snapshot, redact

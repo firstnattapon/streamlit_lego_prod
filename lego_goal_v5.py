@@ -21,7 +21,7 @@
     put_weight   = Σ delta · put_shares · spot / fix_c          (delta ของ put ติดลบ)
     coverage     = stock_weight + leaps_weight + put_weight       (net delta)
 
-x = ราคาบนแกน 0 ถึง 1.5 × p0 · fix_c, p0, excess = chain ของ bot · spot, shares, strike, delta = Webull ·
+x = ราคาบนแกน 0 ถึง 2 × p0 (P₀ อยู่ที่กึ่งกลางแกน) · fix_c, p0, excess = chain ของ bot · spot, shares, strike, delta = Webull ·
 leaps_shares / put_shares = 100 × สัญญา · ขา LEAPS และขา Put เริ่มที่ 0 ที่ p0 (เทียบกับเป้าได้) · ขาหุ้นใช้ ln แบบ bot rebalance
 
 รวมพอร์ต: แกน = % ของ P₀ (สมมติทุกตัวขยับ % ของ P₀ ของตัวเองเท่ากัน) · แต่ละเส้น = ผลรวมของทุกตัว
@@ -56,7 +56,7 @@ import plotly.graph_objects as go
 
 from lego_charts import FONT_FAMILY, LINE, REFERENCE_DASH, theme_tokens
 
-GOAL_V5_SCHEMA = 1                  # 1 = Payoff_v5 สำเนา Payoff_v2 + ชุดสูตร Payoff ใหม่ & ขาหุ้นใหม่
+GOAL_V5_SCHEMA = 2                  # 2 = P₀ (100%) กึ่งกลางแกน 0–200% และล็อกสเกล/margin กราฟบน-ล่างตรงกัน
 PRICE, PCT = "price", "pct"
 ALL = "รวมพอร์ต"
 LINE_KEYS = ("goal", "stock_leg", "leaps_leg", "put_leg", "payoff", "payoff_e")
@@ -69,7 +69,10 @@ SHORT = {"goal": "เป้า", "stock_leg": "หุ้น", "leaps_leg": "LEAP
          "payoff": "Payoff", "payoff_e": "Payoff+Eₙ"}
 SHOWN = ("goal", "payoff_e")        # ค่าเริ่มต้นเปิดเฉพาะเป้า + Payoff + Eₙ (ไม่มี Eₙ → เป้า + Payoff) · ที่เหลือคลิก legend
 GAP_SHOWN = "gap_e"                 # กราฟห่างจากเป้า: ค่าเริ่มต้นเปิดเฉพาะ ห่างจากเป้า + Eₙ (ไม่มี Eₙ → ห่างจากเป้า)
-RANGE_HI = 1.5                      # แกนราคา 0 ถึง 1.5 × P₀ (รวมพอร์ต: 0 ถึง 150% ของ P₀)
+RANGE_HI = 2.0                      # แกนราคา 0 ถึง 2.0 × P₀ (รวมพอร์ต: 0 ถึง 200% ของ P₀) → P₀ (100%) อยู่กึ่งกลางแกน
+ALIGNED_MARGIN_L = 88               # margin ซ้าย-ขวา-ล่าง คงที่เท่ากันทั้งกราฟบน-ล่าง (autoexpand=False) เพื่อให้แกน x ตรงกันทุกพิกเซล
+ALIGNED_MARGIN_R = 136
+ALIGNED_MARGIN_B = 56
 MIN_FRACTION = 0.01                 # ln(0) = −∞ → ข้อมูลเริ่มที่ 1% ของ P₀ (แกนยังเริ่มที่ 0)
 Y_FIT_FROM = 0.25                   # แกน y พอดีกับค่าตั้งแต่ 25% ของ P₀ (ซ้ายกว่านั้น ln ลงลึกจนกราฟแบน)
 GRID_POINTS = 301
@@ -250,7 +253,7 @@ def collect(books: Sequence) -> tuple[list[GoalInputs], list[str]]:
 # ---------------------------------------------------------------- เส้น
 
 def goal_grid(inputs: GoalInputs, n: int = GRID_POINTS) -> np.ndarray:
-    """ราคา 1% ถึง 150% ของ P₀ (แกนเริ่มที่ 0) + จุดสำคัญ (spot, p0, strike) ที่อยู่ในช่วง"""
+    """ราคา 1% ถึง 200% ของ P₀ (แกนเริ่มที่ 0, P₀ อยู่กึ่งกลาง) + จุดสำคัญ (spot, p0, strike) ที่อยู่ในช่วง"""
     lo, hi = inputs.p0 * MIN_FRACTION, inputs.p0 * RANGE_HI
     extra = [inputs.spot, inputs.p0, *(c.strike for c in inputs.calls), *(p.strike for p in inputs.puts)]
     return np.unique(np.concatenate([np.linspace(lo, hi, n), [x for x in extra if lo <= x <= hi]]))
@@ -264,7 +267,7 @@ def portfolio_pct_now(items: Sequence[GoalInputs]) -> float:
 
 
 def pct_grid(items: Sequence[GoalInputs] = (), n: int = GRID_POINTS) -> np.ndarray:
-    """% ของ P₀ จาก 1 ถึง 150 + % ตอนนี้ของแต่ละตัวและของทั้งพอร์ต"""
+    """% ของ P₀ จาก 1 ถึง 200 (100% อยู่กึ่งกลาง) + % ตอนนี้ของแต่ละตัวและของทั้งพอร์ต"""
     lo, hi = MIN_FRACTION * 100.0, RANGE_HI * 100.0
     extra = [100.0, *(i.pct_now for i in items), *([portfolio_pct_now(items)] if items else [])]
     return np.unique(np.concatenate([np.linspace(lo, hi, n), [x for x in extra if lo <= x <= hi]]))
@@ -549,7 +552,9 @@ def _layout(tok: dict, axis: Axis, *, height: int, title: str | None, subtitle: 
             y_range: list[float]) -> dict:
     text = dict(color=tok["text_secondary"], family=FONT_FAMILY, size=12)
     layout = dict(
-        height=height, margin=dict(l=8, r=96, t=118 if title else 72, b=8),
+        height=height,
+        margin=dict(l=ALIGNED_MARGIN_L, r=ALIGNED_MARGIN_R, t=118 if title else 72,
+                    b=ALIGNED_MARGIN_B, autoexpand=False),
         paper_bgcolor=tok["surface"], plot_bgcolor=tok["surface"],
         font=dict(family=FONT_FAMILY, size=13, color=tok["text_secondary"]),
         hovermode="x unified", hoverdistance=-1,
@@ -558,13 +563,13 @@ def _layout(tok: dict, axis: Axis, *, height: int, title: str | None, subtitle: 
         legend=dict(orientation="h", x=0, xanchor="left", y=1.02, yanchor="bottom", traceorder="normal",
                     itemclick="toggle", itemdoubleclick="toggleothers", bgcolor="rgba(0,0,0,0)",
                     font=dict(family=FONT_FAMILY, size=13, color=tok["text_primary"])),
-        xaxis=dict(title=dict(text=axis.title, font=text), tickfont=text, automargin=True,
+        xaxis=dict(title=dict(text=axis.title, font=text), tickfont=text, automargin=False,
                    range=[0.0, axis.x_max], ticksuffix=axis.suffix, showgrid=False, zeroline=False,
                    showline=True, linecolor=tok["axis"], ticks="outside", tickcolor=tok["axis"], ticklen=4,
                    hoverformat=",.2f", showspikes=True, spikemode="across", spikesnap="cursor",
                    spikethickness=1, spikedash="solid", spikecolor=tok["axis"],
                    unifiedhovertitle=dict(text=axis.hover)),
-        yaxis=dict(title=dict(text=y_title, font=text), tickfont=text, automargin=True, range=y_range,
+        yaxis=dict(title=dict(text=y_title, font=text), tickfont=text, automargin=False, range=y_range,
                    tickformat=",.0f", hoverformat=",.2f", showgrid=True, gridcolor=tok["grid"],
                    zeroline=True, zerolinecolor=tok["zero"], zerolinewidth=1, showline=False, ticks=""),
     )
@@ -685,7 +690,8 @@ def gap_figure(df: pd.DataFrame, axis: Axis, *, theme: str | None = None, height
                                font=dict(family=FONT_FAMILY, size=11, color=tok["text_secondary"]))
     layout = _layout(tok, axis, height=height, title=None, subtitle=None, y_title="ห่างจากเป้า (USD)",
                      y_range=y_range)
-    layout["margin"] = dict(l=8, r=24, t=56 if len(keys) > 1 else 24, b=8)
+    layout["margin"] = dict(l=ALIGNED_MARGIN_L, r=ALIGNED_MARGIN_R, t=56 if len(keys) > 1 else 24,
+                            b=ALIGNED_MARGIN_B, autoexpand=False)
     fig.update_layout(**layout)
     return fig
 
@@ -1006,8 +1012,9 @@ def cash_figure(df: pd.DataFrame, summary: dict, *, theme: str | None = None,
                      y_range=y_range)
     span = x_end - (summary["t0"] or x.iloc[0])
     layout["xaxis"].update(type="date", range=[(summary["t0"] or x.iloc[0]) - span * 0.01, x_end + span * 0.01],
-                           ticksuffix="", hoverformat="%Y-%m-%d %H:%M")
-    layout["margin"]["r"] = 136                                  # ป้ายค่าปลายเส้น เช่น "Cash Burn -1,591"
+                           ticksuffix="", hoverformat="%Y-%m-%d %H:%M", automargin=True)
+    layout["yaxis"]["automargin"] = True
+    layout["margin"].update(l=8, r=136, b=8, autoexpand=True)    # ป้ายค่าปลายเส้น เช่น "Cash Burn -1,591"
     fig.update_layout(**layout)
     ends = []
     if trend:

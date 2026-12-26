@@ -120,9 +120,10 @@ def test_long_put_is_preserved_in_payoff_and_equations():
     assert "payoff_รวม(pct)   = Σ [fix_c_i · ln(x_i / p0_i) + Σ L · max(0, K − x_i) + put_leg_i]" in peq
 
 
-def test_ui_ux_parameters_match_payoff_v2_verbatim():
-    # กติกาข้อ 4: ห้ามเปลี่ยน UI/UX และหลักการอื่นนอกจากชุดสูตร Payoff & ขาหุ้น
-    assert goal_v5.RANGE_HI == goal_v2.RANGE_HI == 1.5
+def test_top_and_bottom_charts_center_p0_and_align_axes():
+    assert goal_v5.GOAL_V5_SCHEMA >= 2
+    assert goal_v5.RANGE_HI == 2.0
+    assert goal_v2.RANGE_HI == 1.5                      # Payoff_v2 ยังไม่ถูกเปลี่ยน
     assert goal_v5.MIN_FRACTION == goal_v2.MIN_FRACTION
     assert goal_v5.Y_FIT_FROM == goal_v2.Y_FIT_FROM
     assert goal_v5.SHOWN == goal_v2.SHOWN
@@ -133,20 +134,42 @@ def test_ui_ux_parameters_match_payoff_v2_verbatim():
     b = aaa_book()
     in_v2, _ = goal_v2.goal_inputs(b)
     in_v5, _ = goal_v5.goal_inputs(b)
+
+    # โหมดรายตัว: แกน x = [0, 2 * P₀] -> P₀ อยู่กึ่งกลางพอดี และกราฟบน-ล่างมีสเกล/margin ตรงกัน
+    sym_axis = goal_v5.symbol_axis(in_v5)
+    sym_df = goal_v5.goal_curves(in_v5, goal_v5.goal_grid(in_v5))
     fig_v2 = goal_v2.goal_figure(goal_v2.goal_curves(in_v2, goal_v2.goal_grid(in_v2)),
                                  goal_v2.symbol_axis(in_v2), now=(in_v2.spot, goal_v2.goal_at(in_v2)), theme="light")
-    fig_v5 = goal_v5.goal_figure(goal_v5.goal_curves(in_v5, goal_v5.goal_grid(in_v5)),
-                                 goal_v5.symbol_axis(in_v5), now=(in_v5.spot, goal_v5.goal_at(in_v5)), theme="light")
-    assert visible(fig_v5) == visible(fig_v2)
-    assert list(fig_v5.layout.xaxis.range) == list(fig_v2.layout.xaxis.range)
-    assert fig_v5.layout.margin.to_plotly_json() == fig_v2.layout.margin.to_plotly_json()
+    top_sym = goal_v5.goal_figure(sym_df, sym_axis, now=(in_v5.spot, goal_v5.goal_at(in_v5)), theme="light")
+    bot_sym = goal_v5.gap_figure(sym_df, sym_axis, theme="light")
+    assert visible(top_sym) == visible(fig_v2)
+    assert list(top_sym.layout.xaxis.range) == [0.0, 2.0 * in_v5.p0]
+    assert list(bot_sym.layout.xaxis.range) == [0.0, 2.0 * in_v5.p0]
+    assert sum(top_sym.layout.xaxis.range) / 2.0 == pytest.approx(in_v5.p0)
+    assert sum(bot_sym.layout.xaxis.range) / 2.0 == pytest.approx(in_v5.p0)
+    assert top_sym.layout.xaxis.automargin is False and bot_sym.layout.xaxis.automargin is False
+    assert top_sym.layout.yaxis.automargin is False and bot_sym.layout.yaxis.automargin is False
+    for side in ("l", "r", "b", "autoexpand"):
+        assert getattr(top_sym.layout.margin, side) == getattr(bot_sym.layout.margin, side)
+    assert top_sym.layout.margin.autoexpand is False
 
-    gap_v2 = goal_v2.gap_figure(goal_v2.goal_curves(in_v2, goal_v2.goal_grid(in_v2)),
-                                goal_v2.symbol_axis(in_v2), theme="light")
-    gap_v5 = goal_v5.gap_figure(goal_v5.goal_curves(in_v5, goal_v5.goal_grid(in_v5)),
-                                goal_v5.symbol_axis(in_v5), theme="light")
-    assert list(gap_v5.layout.xaxis.range) == list(gap_v2.layout.xaxis.range)
-    assert gap_v5.layout.margin.to_plotly_json() == gap_v2.layout.margin.to_plotly_json()
+    # โหมดรวมพอร์ต: แกน x = [0%, 200%] -> P₀ (100%) อยู่กึ่งกลางพอดี และกราฟบน-ล่างตรงกัน
+    other = inputs_of(book([leg("stock", 50), leg("call", 1, strike=8.0, delta=0.8, multiplier=100.0)],
+                           spot=11.0, p0=10.0, fix_c=1500.0, excess=15.0, symbol="BBB"))
+    port_items = [in_v5, other]
+    port_axis = goal_v5.portfolio_axis(port_items)
+    port_df = goal_v5.portfolio_curves(port_items, goal_v5.pct_grid(port_items))
+    top_port = goal_v5.goal_figure(port_df, port_axis,
+                                   now=(goal_v5.portfolio_pct_now(port_items), goal_v5.summary(port_items)),
+                                   theme="dark")
+    bot_port = goal_v5.gap_figure(port_df, port_axis, theme="dark")
+    assert list(top_port.layout.xaxis.range) == [0.0, 200.0]
+    assert list(bot_port.layout.xaxis.range) == [0.0, 200.0]
+    assert sum(top_port.layout.xaxis.range) / 2.0 == pytest.approx(100.0)
+    assert sum(bot_port.layout.xaxis.range) / 2.0 == pytest.approx(100.0)
+    for side in ("l", "r", "b", "autoexpand"):
+        assert getattr(top_port.layout.margin, side) == getattr(bot_port.layout.margin, side)
+    assert top_port.layout.margin.autoexpand is False
 
 
 # ---------------------------------------------------------------- หน้าเว็บ (AppTest)
