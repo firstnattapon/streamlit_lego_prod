@@ -102,7 +102,8 @@ def test_tabs_are_listed_in_order():
 
     assert not app.exception
     assert [tab.label for tab in app.tabs] == [
-        "📊 Live Dashboard", "🎯 Payoff", "🎯 Payoff_v2", "🎯 Payoff_v3", "🎯 Payoff_v4", "🎓 Rebalancing 101", "🌐 Web Apps", "⚡ Cheat Sheet",
+        "📊 Live Dashboard", "🎯 Payoff", "🎯 Payoff_v2", "🎯 Payoff_v3", "🎯 Payoff_v4", "🎯 Payoff_v5",
+        "🎓 Rebalancing 101", "🌐 Web Apps", "⚡ Cheat Sheet",
         "📝 Summary", "🔀 Diagrams"]            # the last two sit inside the Cheat Sheet tab, Summary first
 
 
