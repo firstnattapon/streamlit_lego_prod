@@ -472,9 +472,9 @@ def test_goal_figure_shows_put_leg_legendonly_only_when_puts_exist():
 
 
 def test_top_and_bottom_charts_center_p0_and_align_axes():
-    assert goal.GOAL_SCHEMA >= 18
+    assert goal.GOAL_SCHEMA >= 19
     assert goal.RANGE_HI == 2.0
-    assert goal.P0_LINE_ALPHA == pytest.approx(0.375)
+    assert goal.P0_LINE_ALPHA == pytest.approx(0.75)
     expected_p0_color = goal._rgba(goal.STATUS["critical"], goal.P0_LINE_ALPHA)
 
     def vline_at(fig, x_val):
