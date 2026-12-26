@@ -59,7 +59,7 @@ import plotly.graph_objects as go
 
 from lego_charts import FONT_FAMILY, LINE, REFERENCE_DASH, theme_tokens
 
-GOAL_SCHEMA = 18                    # 18 = เส้นประ P₀ (100%) สีแดงอ่อนเข้มขึ้น 50% (alpha 0.375)
+GOAL_SCHEMA = 19                    # 19 = เส้นประ P₀ (100%) สีแดงอ่อนเข้มขึ้น 100% (alpha 0.75)
 PRICE, PCT = "price", "pct"
 ALL = "รวมพอร์ต"
 LINE_KEYS = ("goal", "stock_leg", "leaps_leg", "put_leg", "payoff", "payoff_e")
@@ -82,7 +82,7 @@ GRID_POINTS = 301
 BAND_ALPHA = 0.12
 STATUS = {"good": "#0ca30c", "critical": "#d03b3b"}   # dataviz status palette (คู่กับ ▲/▼ + ข้อความเสมอ)
 ZONE_ALPHA = 0.045
-P0_LINE_ALPHA = 0.375               # เส้นประ P₀ (100%) สีแดงอ่อนเข้มกว่าเดิม 50% (0.25 × 1.5 = 0.375 · ใช้ได้ทั้ง light/dark)
+P0_LINE_ALPHA = 0.75                # เส้นประ P₀ (100%) สีแดงอ่อนเข้มกว่าเดิม 100% (0.375 × 2 = 0.75 · ใช้ได้ทั้ง light/dark)
 CHART_CONFIG = {"displaylogo": False, "scrollZoom": False, "doubleClick": "reset",
                 "modeBarButtonsToRemove": ["lasso2d", "select2d"],
                 "toImageButtonOptions": {"format": "png", "scale": 2, "filename": "goal"}}
