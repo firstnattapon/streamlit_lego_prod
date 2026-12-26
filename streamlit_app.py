@@ -106,7 +106,7 @@ if getattr(_lego_webull_read, "SNAPSHOT_SCHEMA", 0) < 2:
     _lego_webull_read = importlib.reload(_lego_webull_read)
 if getattr(positions, "POSITIONS_SCHEMA", 0) < 3:   # 3 = LegoChain มี fills + t0 + beta + wing_occs
     positions = importlib.reload(positions)
-if getattr(goal, "GOAL_SCHEMA", 0) < 16:         # 16 = โปรโมต Payoff_v5 เป็น 🎯 Payoff (สูตรใหม่ + long put + แกน 0–200% ตรงกัน)
+if getattr(goal, "GOAL_SCHEMA", 0) < 17:         # 17 = เส้นตั้ง P₀ (100%) บนกราฟบน-ล่างเป็นเส้นประสีแดงอ่อนมาก
     goal = importlib.reload(goal)
 
 from lego_webull_read import WebullReadError, fetch_account_snapshot, redact

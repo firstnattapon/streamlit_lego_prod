@@ -472,8 +472,12 @@ def test_goal_figure_shows_put_leg_legendonly_only_when_puts_exist():
 
 
 def test_top_and_bottom_charts_center_p0_and_align_axes():
-    assert goal.GOAL_SCHEMA >= 16
+    assert goal.GOAL_SCHEMA >= 17
     assert goal.RANGE_HI == 2.0
+    expected_p0_color = goal._rgba(goal.STATUS["critical"], goal.P0_LINE_ALPHA)
+
+    def vline_at(fig, x_val):
+        return next(s for s in fig.layout.shapes if s.type == "line" and s.x0 == pytest.approx(x_val) and s.x1 == pytest.approx(x_val))
 
     in_sym = inputs_of(aaa_book())
     sym_axis = goal.symbol_axis(in_sym)
@@ -489,6 +493,10 @@ def test_top_and_bottom_charts_center_p0_and_align_axes():
     for side in ("l", "r", "b", "autoexpand"):
         assert getattr(top_sym.layout.margin, side) == getattr(bot_sym.layout.margin, side)
     assert top_sym.layout.margin.autoexpand is False
+    for fig in (top_sym, bot_sym):
+        p0_line = vline_at(fig, in_sym.p0)
+        assert p0_line.line.dash == "dash" and p0_line.line.color == expected_p0_color
+        assert vline_at(fig, in_sym.spot).line.color != expected_p0_color
 
     items = [in_sym, inputs_of(bbb_book())]
     port_axis = goal.portfolio_axis(items)
@@ -503,6 +511,9 @@ def test_top_and_bottom_charts_center_p0_and_align_axes():
     for side in ("l", "r", "b", "autoexpand"):
         assert getattr(top_port.layout.margin, side) == getattr(bot_port.layout.margin, side)
     assert top_port.layout.margin.autoexpand is False
+    for fig in (top_port, bot_port):
+        p0_line = vline_at(fig, 100.0)
+        assert p0_line.line.dash == "dash" and p0_line.line.color == expected_p0_color
 
 
 def test_the_y_axis_fits_from_a_quarter_of_p0_so_the_log_tail_does_not_flatten_the_chart():

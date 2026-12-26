@@ -59,7 +59,7 @@ import plotly.graph_objects as go
 
 from lego_charts import FONT_FAMILY, LINE, REFERENCE_DASH, theme_tokens
 
-GOAL_SCHEMA = 16                    # 16 = โปรโมต Payoff_v5 เป็น 🎯 Payoff (สูตรใหม่ + long put + แกน 0–200% ตรงกัน + refactor stable-fast)
+GOAL_SCHEMA = 17                    # 17 = เส้นตั้ง P₀ (100%) บนกราฟบน-ล่างเป็นเส้นประสีแดงอ่อนมาก
 PRICE, PCT = "price", "pct"
 ALL = "รวมพอร์ต"
 LINE_KEYS = ("goal", "stock_leg", "leaps_leg", "put_leg", "payoff", "payoff_e")
@@ -82,6 +82,7 @@ GRID_POINTS = 301
 BAND_ALPHA = 0.12
 STATUS = {"good": "#0ca30c", "critical": "#d03b3b"}   # dataviz status palette (คู่กับ ▲/▼ + ข้อความเสมอ)
 ZONE_ALPHA = 0.045
+P0_LINE_ALPHA = 0.25                # เส้นประ P₀ (100%) สีแดงอ่อนมาก (ใช้ได้ทั้งธีม light และ dark)
 CHART_CONFIG = {"displaylogo": False, "scrollZoom": False, "doubleClick": "reset",
                 "modeBarButtonsToRemove": ["lasso2d", "select2d"],
                 "toImageButtonOptions": {"format": "png", "scale": 2, "filename": "goal"}}
@@ -657,11 +658,13 @@ def _layout(tok: dict, axis: Axis, *, height: int, title: str | None, subtitle: 
 
 
 def _marks(fig: go.Figure, tok: dict, axis: Axis) -> None:
-    """เส้นตั้ง (strike จุด · P₀ ประ · ตอนนี้ ทึบ) + ป้ายด้านในขอบบน"""
+    """เส้นตั้ง (strike จุด · P₀ เส้นประสีแดงอ่อนมาก · ตอนนี้ ทึบ) + ป้ายด้านในขอบบน"""
     label = dict(yanchor="top", font=dict(family=FONT_FAMILY, size=12, color=tok["text_secondary"]))
+    p0_color = _rgba(STATUS["critical"], P0_LINE_ALPHA)
     for x, text, dash, strong in axis.marks:
         if 0 <= x <= axis.x_max:
-            fig.add_vline(x=x, line=dict(color=tok["axis"] if strong else tok["grid"], width=1, dash=dash),
+            color = p0_color if text.startswith("P₀") else (tok["axis"] if strong else tok["grid"])
+            fig.add_vline(x=x, line=dict(color=color, width=1, dash=dash),
                           annotation=dict(text=text, **label), annotation_position="top right")
 
 
