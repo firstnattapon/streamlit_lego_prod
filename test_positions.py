@@ -622,19 +622,19 @@ def test_a_skipped_position_is_a_warning_at_the_top(monkeypatch):
     app = goal_app(monkeypatch, snap=snapshot(positions=[STOCK, broken]))
     app.run(timeout=30)
     assert not app.exception
-    assert len(app.warning) == 5 and all(w.value.startswith("ข้อมูลไม่ครบ: ข้าม position ที่อ่านไม่ได้")
-                                         for w in app.warning)        # 🎯 Payoff + v2 + v3 + v4 + v5
+    assert len(app.warning) == 1 and all(w.value.startswith("ข้อมูลไม่ครบ: ข้าม position ที่อ่านไม่ได้")
+                                         for w in app.warning)        # แท็บ 🎯 Payoff แท็บเดียว
     assert "มี field: cost_price, currency" in app.warning[0].value and "-160.00" not in app.warning[0].value
 
 
 def test_the_reload_guards_and_the_removed_payoff_tab():
     import streamlit_app
-    assert webull_read.SNAPSHOT_SCHEMA >= 2 and streamlit_app.goal.GOAL_SCHEMA >= 3
+    assert webull_read.SNAPSHOT_SCHEMA >= 2 and streamlit_app.goal.GOAL_SCHEMA >= 16
     assert streamlit_app.positions.POSITIONS_SCHEMA >= 3
-    assert streamlit_app.goal_v2.GOAL_V2_SCHEMA >= 1 and streamlit_app.goal_v3.GOAL_V3_SCHEMA >= 1
-    assert streamlit_app.goal_v5.GOAL_V5_SCHEMA >= 1
     assert streamlit_app.positions.SKIP_PREFIX and callable(streamlit_app.positions.parse_occ)
-    assert not hasattr(streamlit_app, "render_history_tab")             # แท็บ 🧪 ประวัติเป้า ถูกลบแล้ว
+    for removed in ("render_history_tab", "render_goal_v2_tab", "render_goal_v3_tab",
+                    "render_goal_v4_tab", "render_goal_v5_tab"):
+        assert not hasattr(streamlit_app, removed)
 
 
 def test_a_webull_error_stays_inside_the_tab(monkeypatch):
@@ -642,14 +642,14 @@ def test_a_webull_error_stays_inside_the_tab(monkeypatch):
     app.run(timeout=30)
     assert not app.exception
     assert [e.value for e in app.error] == ["ดึงข้อมูล Webull ไม่ได้ — token ใช้ไม่ได้ (HTTP 401 X) — "
-                                            "แท็บนี้ไม่สร้าง token ใหม่"] * 5      # 🎯 Payoff + v2 + v3 + v4 + v5
-    assert len(app.tabs) >= 11 and len(app.number_input) == 6         # แท็บอื่นยังอยู่ครบ
+                                            "แท็บนี้ไม่สร้าง token ใหม่"]
+    assert len(app.tabs) >= 7 and len(app.number_input) == 6          # แท็บอื่นยังอยู่ครบ
 
 
 def test_an_unexpected_error_shows_only_its_type(monkeypatch):
     app = goal_app(monkeypatch, error=RuntimeError(f"leak {FAKE_TOKEN}"))
     app.run(timeout=30)
-    assert [e.value for e in app.error] == ["ดึงข้อมูล Webull ไม่ได้ (RuntimeError)"] * 5   # 🎯 Payoff + v2 + v3 + v4 + v5
+    assert [e.value for e in app.error] == ["ดึงข้อมูล Webull ไม่ได้ (RuntimeError)"]
 
 
 def test_lego_chains_parses_beta_and_wing_occs_allows_untracked_wings():

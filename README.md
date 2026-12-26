@@ -59,7 +59,7 @@ FIREBASE_DB_URL_PAPER = "https://lego-firebase-paper.asia-southeast1.firebasedat
 
 ## ไฟล์หลัก
 
-- `streamlit_app.py` — หน้า Live Dashboard, Payoff, Payoff_v2, Payoff_v3, Rebalancing 101, Web Apps และ Cheat Sheet (เรียงตามแท็บ)
+- `streamlit_app.py` — หน้า Live Dashboard, Payoff, Rebalancing 101, Web Apps และ Cheat Sheet (เรียงตามแท็บ)
 - `web_apps/` — คู่มือ/playground แบบ HTML ล้วน แสดงใน iframe ผ่าน `components.html`
   (รายละเอียดด้านล่าง)
 - `cheat_sheet/` — แผนภาพ Mermaid `.mmd` + ภาพ PNG ที่ render ไว้ + `summary.md` (สรุป 10 ข้อ + ประโยคเดียว) ·
@@ -74,9 +74,7 @@ FIREBASE_DB_URL_PAPER = "https://lego-firebase-paper.asia-southeast1.firebasedat
   (Black-Scholes) ต่อ symbol (pure ไม่ import streamlit / Webull SDK — `test_positions.py`)
 - `lego_webull_read.py` — อ่าน position + quote จาก Webull OpenAPI **อ่านอย่างเดียว** (GET 4 path, ไม่ส่ง order,
   ไม่สร้าง token, ไม่เขียนไฟล์ — พิสูจน์ใน `test_positions.py`)
-- `lego_goal.py` — สูตรและกราฟของแท็บ 🎯 Payoff (แยกโมดูล: ไม่ import `lego_positions` / streamlit — `test_goal.py`)
-- `lego_goal_v2.py` — สูตรและกราฟของแท็บ 🎯 Payoff_v2 (รองรับขา long put เพิ่มเติม โดยไม่กระทบ `lego_goal.py` — `test_goal_v2.py`)
-- `lego_goal_v3.py` — สูตรและกราฟของแท็บ 🎯 Payoff_v3 (Sandbox: True Path + เพดาน `P_cap` + Rollover `beta` + Core/Wing + Carry Theta โดยไม่กระทบ `v1`/`v2` — `test_goal_v3.py`)
+- `lego_goal.py` — สูตรและกราฟของแท็บ 🎯 Payoff (ชุดสูตร Payoff ใหม่ & ขาหุ้นใหม่ รองรับ long put และจัดแกน 0–200% ตรงกัน · แยกโมดูลไม่ import `lego_positions` / streamlit — `test_goal.py`)
 - `requirements.txt` — dependency ที่ pin แล้ว
 - `docs/` — คู่มือและแผนการเรียนรู้เพิ่มเติม
 
@@ -144,29 +142,30 @@ Payoff ตอนนี้ −156.89 │ ห่างจากเป้า +1.15 
 
 | ชื่อตัวแปร | (เลขในแอป React) | สมการ | รวมใน payoff |
 | --- | --- | --- | --- |
-| `goal` เป้า | y₆ | fix_c · ln(x / p0) | ❌ |
-| `stock_leg` ขาหุ้น | y₁ | shares · spot · ln(x / p0) | ✅ |
-| `leaps_leg` ขา LEAPS | y₈ | Σ leaps_shares · [max(0, x − K) − max(0, p0 − K)] | ✅ |
-| `payoff` | y₃ | stock_leg + leaps_leg | — |
-| `payoff_e` Payoff + Eₙ | — | payoff + excess · `excess` = Eₙ สะสมของ bot ถึงวันนี้ | — |
-| `gap` ห่างจากเป้า | — | payoff − goal | — |
-| `gap_e` ห่างจากเป้า + Eₙ | — | payoff_e − goal | — |
+| `goal` เป้า | y₆ | `fix_c · ln(x / p0)` | ❌ |
+| `stock_leg` ขาหุ้นใหม่ | y₁ | `fix_c · ln(x / p0) − L · (x − p0)` (`L = Σ leaps_shares`) | ✅ |
+| `leaps_leg` ขา LEAPS | y₈ | `Σ leaps_shares · [max(0, x − K) − max(0, p0 − K)]` | ✅ |
+| `put_leg` ขา Put | — | `Σ put_shares · [max(0, K − x) − max(0, K − p0)]` | ✅ |
+| `payoff` Payoff ใหม่ | y₃ | `fix_c · ln(x / p0) + Σ leaps_shares · max(0, K − x)` (+ `put_leg` เมื่อมี long put) | — |
+| `payoff_e` Payoff + Eₙ | — | `payoff + excess` · `excess` = Eₙ สะสมของ bot ถึงวันนี้ | — |
+| `gap` ห่างจากเป้า | — | `payoff − goal` | — |
+| `gap_e` ห่างจากเป้า + Eₙ | — | `payoff_e − goal` | — |
 
 น้ำหนักจากสถานะจริง (วัดที่ราคาตอนนี้): `stock_weight = shares · spot / fix_c` ·
-`leaps_weight = Σ delta · leaps_shares · spot / fix_c` · `coverage = stock_weight + leaps_weight`
+`leaps_weight = Σ delta · leaps_shares · spot / fix_c` · `put_weight = Σ delta · put_shares · spot / fix_c` (delta ของ put ติดลบ) ·
+`coverage = stock_weight + leaps_weight + put_weight` (net delta)
 
 - `fix_c`, `p0`, `excess` (Eₙ = Aₙ − R_basis) จาก chain ของ bot · `spot` (= `last_price` ของหุ้นใน positions), `shares`,
-  strike, delta จาก Webull (ไม่มี delta → แก้ IV จาก mark ด้วย Black-Scholes r = 4%) · `leaps_shares` = 100 × สัญญา
-- ขา LEAPS เริ่มที่ 0 ที่ p0 (เทียบกับเป้าได้) และนับ LEAPS เป็นหุ้นเต็มเหนือ strike · ขาหุ้นใช้ ln แบบ bot rebalance
+  strike, delta จาก Webull (ไม่มี delta → แก้ IV จาก mark ด้วย Black-Scholes r = 4%) · `leaps_shares` / `put_shares` = 100 × สัญญา
+- สำหรับ ITM Call LEAPS (`P₀ ≥ K`): `stock_leg + leaps_leg + put_leg ≡ payoff` พอดี · เหนือ Strike เบาะเท่ากับ 0, ใต้ Strike มีเบาะกันลง `+L · (K − x)`
 - Payoff + Eₙ เลื่อนทั้งเส้นด้วย Eₙ ของวันนี้ (ไม่รวม Eₙ ในอนาคต) · แถบจางระหว่าง Payoff กับ Payoff + Eₙ = Eₙ
-- ครอบคลุม 100% และ spot = p0 → payoff ≥ เป้าทุกราคา (x − 1 ≥ ln x) · ความชันเท่ากันที่ p0
 
-**กราฟ**: แกนราคา 0 ถึง 1.5 × P₀ (ข้อมูลเริ่มที่ 1% ของ P₀ เพราะ ln(0) = −∞) · **ตอนเริ่มเปิดเฉพาะเป้ากับ Payoff + Eₙ**
-(ขาหุ้น ขา LEAPS และ Payoff คลิกชื่อใน legend เพื่อโชว์ · แถบ Eₙ โชว์พร้อมเส้น Payoff) · แกน y พอดีกับช่วงตั้งแต่ 25% ของ P₀
+**กราฟ**: แกนราคา 0 ถึง 2.0 × P₀ (P₀ อยู่กึ่งกลางแกน · ข้อมูลเริ่มที่ 1% ของ P₀ เพราะ ln(0) = −∞) และล็อก margin ซ้าย/ขวา/ล่างของกราฟบนกับกราฟล่างให้ตรงกันทุกพิกเซล · **ตอนเริ่มเปิดเฉพาะเป้ากับ Payoff + Eₙ**
+(ขาหุ้น ขา LEAPS ขา Put และ Payoff คลิกชื่อใน legend เพื่อโชว์ · แถบ Eₙ โชว์พร้อมเส้น Payoff) · แกน y พอดีกับช่วงตั้งแต่ 25% ของ P₀
 (ซ้ายกว่านั้น ln ลงลึกจนกราฟแบน — ปุ่ม Autoscale ดูทั้งเส้น) · กราฟห่างจากเป้ามีทั้ง Payoff − เป้า และ Payoff + Eₙ − เป้า
 (เส้น 0 = เป้า · โซนจาง ▲ เหนือ / ▼ ใต้) **ตอนเริ่มเปิดเฉพาะ ห่างจากเป้า + Eₙ** (อีกเส้นคลิก legend · ไม่มี Eₙ → ห่างจากเป้า)
 
-**รวมพอร์ต** (มีเมื่อคำนวณได้ ≥ 2 ตัว · **เป็นค่าเริ่มต้นของ "ตัว"**): แกน = 0 ถึง 150% ของ P₀ โดยสมมติทุกตัวขยับ % ของ P₀
+**รวมพอร์ต** (มีเมื่อคำนวณได้ ≥ 2 ตัว · **เป็นค่าเริ่มต้นของ "ตัว"**): แกน = 0 ถึง 200% ของ P₀ (100% อยู่กึ่งกลาง) โดยสมมติทุกตัวขยับ % ของ P₀
 ของตัวเองเท่ากัน · แต่ละเส้น = ผลรวมของทุกตัว · **ตอนนี้ (% ของ P₀) เป็นค่าเดียว** = ค่าเฉลี่ยเรขาคณิตถ่วงด้วย FIX_C
 `pct* = 100 · exp(Σ fix_cᵢ · ln(pctᵢ / 100) / Σ fix_cᵢ)` — ที่ % นี้เส้นเป้ารวมเท่ากับผลรวมเป้าตอนนี้พอดี (เส้นตั้งและป้าย
 "ตอนนี้" อยู่ที่ pct*) · การ์ด = ผลรวมของแต่ละตัวที่ราคาตอนนี้ของตัวเอง และน้ำหนักเทียบ Σ FIX_C · ตัวไหนไม่มี Eₙ →
@@ -176,8 +175,8 @@ Payoff ตอนนี้ −156.89 │ ห่างจากเป้า +1.15 
 
 | เส้น | สมการ | ที่มา |
 | --- | --- | --- |
-| Eₙ เฉลี่ยต่อวัน (ตั้งแต่ t0 P₀) · สีเขียวเข้ม | Σ Ēᵢ · max(0, t − t0ᵢ) · Ēᵢ = Eᵢ(now) / วันปฏิทินตั้งแต่ t0ᵢ | Eᵢ = Eₙ ของ fill ล่าสุดใน `execution_cashflow.finalized_runs` ของ bot (= Order audit ที่ FILLED) · ทึบถึงตอนนี้ + พื้นเขียวจาง t0 → ตอนนี้ เฉพาะส่วนที่ > 0 (คู่กับพื้นแดงของ Cash Burn) แล้วประต่อถึงวันคืนทุน (หรือจน LEAPS หมดอายุ เมื่อเปิดสวิตช์) |
-| ต้นทุน option (ev) แนวนอนฝั่งบวก | Σ 100 · สัญญา · (cost_price − max(0, P₀ − K)) — ไม่คิด intrinsic ที่ P₀ | `cost_price` ของ LEAPS ใน Webull |
+| Eₙ เฉลี่ยต่อวัน (ตั้งแต่ t0 P₀) · สีเขียวเข้ม | Σ Ēᵢ · max(0, t − t0ᵢ) · Ēᵢ = Eᵢ(now) / วันปฏิทินตั้งแต่ t0ᵢ | Eᵢ = Eₙ ของ fill ล่าสุดใน `execution_cashflow.finalized_runs` ของ bot (= Order audit ที่ FILLED) · ทึบถึงตอนนี้ + พื้นเขียวจาง t0 → ตอนนี้ เฉพาะส่วนที่ > 0 (คู่กับพื้นแดงของ Cash Burn) แล้วประต่อถึงวันคืนทุน (หรือจน option หมดอายุเร็วสุด เมื่อเปิดสวิตช์) |
+| ต้นทุน option (ev) แนวนอนฝั่งบวก | Σ leaps_shares · (cost − max(0, P₀ − K)) + Σ put_shares · (cost − max(0, K − P₀)) — ไม่คิด intrinsic ที่ P₀ | `cost_price` ของ LEAPS / Put ใน Webull |
 | Cash Burn สะสม (ขั้นบันได · แดง) | min(0, min_{s ≤ t} Σ Aᵢ(s)) — ติดลบหรือ 0 เท่านั้น ค้างค่าที่ลึกสุด | Aₙ ของ fill เดียวกัน (รวมพอร์ต = รวม Aₙ ก่อน) |
 | Cash Burn ตอนนี้ รายวัน (ขั้นบันไดเทาบางมาก + จุดแดง) | min(0, Σ Aᵢ) ณ 00:00 UTC ของทุกวัน (= ปิดวันก่อนหน้า) + จุดตอนนี้ — ไม่ค้างค่าลึกสุด · 1 วัน 1 ขั้น · จุดแดงทุกครั้งที่ขั้นเปลี่ยนค่า (วันที่ค่าเท่าเดิมไม่มีจุด) · **ค่าเริ่มต้นปิด** (คลิกชื่อใน legend เพื่อเปิด · ค่าตอนนี้อยู่ใน subtitle) | Aₙ ของ fill เดียวกัน (รวมพอร์ต = รวม Aₙ ก่อน) |
 
@@ -185,17 +184,17 @@ Payoff ตอนนี้ −156.89 │ ห่างจากเป้า +1.15 
   Cash Burn ตอนนี้ → 0 −500 −400 −300 −1200 −500 (ตอนนี้ = −500) · กราฟโชว์รายวันเฉพาะค่าปิดวัน (ค่าระหว่างวันไม่โชว์)
 - t0 = เวลาแถวแรก (version ต่ำสุด) ของ chain ใน `webull_lego_rows` (ราคา P₀) · RTDB ไม่มี index จึงอ่านทั้ง node
   แต่แคชไว้ 1 ชั่วโมง (t0 ไม่เปลี่ยน) · อ่านไม่ได้ → t0 = เวลา fill แรก และบอกใต้กราฟ
-- คืนทุน ev: Eₙ ≥ ต้นทุน → "คืนทุนแล้ว" · ไม่งั้น t* = now + (ต้นทุน − Eₙ) / ΣĒ วัน · เส้นประต่อไม่เกินวันหมดอายุ LEAPS
+- คืนทุน ev: Eₙ ≥ ต้นทุน → "คืนทุนแล้ว" · ไม่งั้น t* = now + (ต้นทุน − Eₙ) / ΣĒ วัน · เส้นประต่อไม่เกินวันหมดอายุ option
   เร็วสุด (ไม่มี → 1 ปี) และบอกถ้าไม่ทัน · ΣĒ ≤ 0 → คาดไม่ได้
 - สวิตช์ **ต่อเส้นเฉลี่ยจน LEAPS หมดอายุ** (ค่าเริ่มต้นเปิด · ปิด = เส้นประต่อถึงวันคืนทุนแบบเดิม): เปิดแล้วเส้นประต่อถึง 16:00 New York ของวันหมดอายุ
-  LEAPS เร็วสุด ทั้งก่อน/หลังวันคืนทุน (ΣĒ ≤ 0 ก็ต่อ) · มีเส้นตั้ง "LEAPS หมดอายุ" + ค่าเส้นเฉลี่ย ณ วันนั้นใน subtitle
+  option เร็วสุด ทั้งก่อน/หลังวันคืนทุน (ΣĒ ≤ 0 ก็ต่อ) · มีเส้นตั้ง "LEAPS หมดอายุ" + ค่าเส้นเฉลี่ย ณ วันนั้นใน subtitle
   และสมการ · ไม่เปลี่ยนวันคืนทุน · ไม่มีวันหมดอายุ → สวิตช์กดไม่ได้ · หมดอายุแล้ว → ต่อเส้นแบบเดิมและบอกใต้กราฟ
 - กราฟนี้ไม่วาดเส้น Eₙ เอง (ดูได้ในแท็บ Live) · เส้นเฉลี่ยผ่าน Eₙ ตอนนี้ = การ์ด "Eₙ สะสม (bot)" · แท็บ Live ปรับ
   genesis baseline จึงต่างได้เล็กน้อย
-- ไม่มี LEAPS หรือ Webull ไม่ส่ง `cost_price` → ไม่มีเส้นต้นทุน · chain ไม่มี t0 และ fill → ไม่อยู่ในกราฟเวลา (บอกเหตุผล)
+- ไม่มี LEAPS/Put หรือ Webull ไม่ส่ง `cost_price` → ไม่มีเส้นต้นทุน · chain ไม่มี t0 และ fill → ไม่อยู่ในกราฟเวลา (บอกเหตุผล)
 
 **Fail closed**: ไม่มี chain / P₀ / ราคา, Webull กับ bot เห็นหุ้นจริงหรือ LEAPS ไม่ตรงกัน (ต่างเกิน 0.01 หุ้น),
-มี put หรือขา short → ไม่วาดตัวนั้นและบอกเหตุผล · ไม่มี delta → ไม่แสดงน้ำหนักของ LEAPS (เส้นยังวาดได้)
+มีขา short (หุ้น / call / put) → ไม่วาดตัวนั้นและบอกเหตุผล · ไม่มี delta → ไม่แสดงน้ำหนักของ option (เส้นยังวาดได้)
 
 ### ตั้งค่า (Streamlit secrets)
 
@@ -237,29 +236,6 @@ key ชุดนี้ส่ง order ได้ แท็บนี้จึง�
   และเขียน `conf/token.txt` — แท็บนี้ไม่สร้าง/ต่ออายุ token และไม่เขียนไฟล์ใด ๆ
 - log ของ SDK (ซึ่งพิมพ์ header ที่มี token ตอน Webull ตอบ error) ถูกปิดไม่ให้ขึ้น log ของแอป · ข้อความ error ปิดค่าลับเป็น `***`
   · ถ้าตั้ง `WEBULL_API_DEBUG` แท็บจะไม่ทำงาน
-
-## แท็บ 🎯 Payoff_v2
-
-แท็บแยกจาก `🎯 Payoff` (สูตรและกราฟอยู่ใน `lego_goal_v2.py` โดยไม่แก้พฤติกรรมเดิมของ `lego_goal.py`)
-ใช้ Webull read-only (`lego_webull_read.py` / `lego_positions.py`) และ state ของ bot ชุดเดียวกับ `🎯 Payoff`
-แต่เพิ่มการรองรับขา **long put** ครบทุกส่วน (ยังคง fail closed สำหรับขา short ทั้งหุ้น, call และ put):
-
-- **Payoff**: `put_leg = Σ put_shares · [max(0, K − x) − max(0, K − P₀)]` (เริ่มที่ `0` ที่ `P₀` เหมือนขา LEAPS)
-  และ `payoff = stock_leg + leaps_leg + put_leg` · เส้น `ขา Put` บนกราฟหลักแสดงเมื่อมี put (ค่าเริ่มต้นปิดเป็น `legendonly`)
-  และป้ายเส้นตั้งแยก `K … (C)` / `K … (P)` (ยุบเป็น `K … (C+P)` เมื่อ strike ตรงกัน)
-- **น้ำหนักและครอบคลุม**: `put_weight = Σ delta · put_shares · spot / fix_c` (delta ของ put ติดลบ) ·
-  `coverage = stock_weight + leaps_weight + put_weight` (net delta) · เมื่อมีตัวที่ถือ put จะเพิ่มการ์ด `ขา Put (% FIX_C)` และคอลัมน์ `ขา Put %`
-- **กราฟเวลาและต้นทุน option (ev)**:
-  `ev_cost = Σ leaps_shares · (cost − max(0, P₀ − K)) + Σ put_shares · (cost − max(0, K − P₀))`
-  และ `first_expiry` ใช้วันหมดอายุเร็วสุดจากทั้งขา call และขา put
-
-## แท็บ 🎯 Payoff_v3 (Sandbox)
-
-แท็บ Sandbox ที่แยกจาก `🎯 Payoff` และ `🎯 Payoff_v2` (`lego_goal_v3.py`, ไม่กระทบ `v1`/`v2`) เพื่อแก้รอยรั่ว **"ภาพลวงตาของ Convexity"** โดยยังรักษากติกา `"ยังไม่คิด premium"` บนกราฟราคา:
-
-- **True Rebalancing Path**: คำนวณขาหุ้นตามเส้นทางบอทจริง `Q_real(u) = max(0, FIX_C / u − core_leaps_shares)` → `true_stock_leg(x) = beta + FIX_C · ln(b / a) − core_leaps_shares · (b − a)` (เทียบตรงๆ กับเส้นเดิมที่ล็อกสัดส่วนหุ้นคงที่) แสดงชัดเจนว่าในช่วง `[K_c, P_cap]` เส้นจริงแบนเท่า `Eₙ` และแก้อาการวาดต่ำกว่าจริงฝั่งขาลงด้วย
-- **เพดาน `P_cap` และแกน 200%**: แสดงเส้นตั้ง `P_cap = FIX_C / core_leaps_shares`, สวิตช์ขยายแกนขวาถึง `200% P₀`, การ์ด/คำเตือนเมื่อ `stock_weight < 20%` หรือห่าง `P_cap < 15%`, และเชื่อมคำเตือนเข้า `cash_summary` เมื่อตัวที่ยังไม่คืนทุน `ev` เข้าใกล้เพดาน `PASS_SELL_EXCEEDS_REAL`
-- **Rollover `beta`, Core/Wing และ Theta Carry**: รองรับ `beta` และ `wing_occs` ใน `LegoChain` (`lego_positions.py`), วัด Option Theta เทียบ `Eₙ/วัน` พร้อม fallback ใช้ sibling IV เมื่อ mark ค้าง, และเปิดดูเส้น `Live BS MTM + Eₙ (หัก cost จริง)` ใน legend ได้
 
 ## แท็บ Live Dashboard
 
